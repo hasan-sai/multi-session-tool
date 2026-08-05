@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>mst</title>
+    <style>
+      * { box-sizing: border-box; margin: 0; padding: 0; }
+      body {
+        font-family: system-ui, sans-serif;
+        font-size: 12px;
+        background: #101420;
+        color: #e6e9f0;
+        height: 100vh;
+        display: flex;
+        flex-direction: column;
+        user-select: none;
+      }
+      header {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 8px 12px;
+        background: #171c2c;
+        border-bottom: 1px solid #262c40;
+        -webkit-app-region: drag;
+      }
+      header .dot {
+        width: 10px; height: 10px; border-radius: 50%;
+        background: #f59f00;
+      }
+      header .dot.on { background: #37b24d; }
+      header .dot.off { background: #f03e3e; }
+      header h1 { font-size: 13px; font-weight: 600; flex: 1; }
+      #summary { color: #9098ad; font-size: 11px; }
+      main { flex: 1; overflow-y: auto; padding: 6px; }
+      .row {
+        display: flex;
+        gap: 8px;
+        align-items: baseline;
+        padding: 7px 8px;
+        border-bottom: 1px solid #1c2233;
+        cursor: pointer;
+      }
+      .row:hover { background: #1b2133; }
+      .icon { width: 14px; text-align: center; }
+      .status { font-weight: 700; min-width: 118px; }
+      .st-running { color: #37b24d; }
+      .st-needs-attention { color: #f59f00; }
+      .st-error { color: #f03e3e; }
+      .st-unread { color: #15aabf; }
+      .st-idle { color: #6a7387; }
+      .label { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .line { color: #9098ad; flex: 2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      #empty { text-align: center; color: #6a7387; padding: 40px 10px; }
+      footer {
+        padding: 6px 12px;
+        border-top: 1px solid #262c40;
+        background: #171c2c;
+        display: flex;
+        justify-content: space-between;
+        color: #9098ad;
+      }
+      footer button {
+        background: #2a3148; color: #e6e9f0; border: none;
+        padding: 3px 10px; border-radius: 4px; cursor: pointer;
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <span id="dot" class="dot"></span>
+      <h1>mst</h1>
+      <span id="summary">—</span>
+    </header>
+    <main id="main"></main>
+    <footer>
+      <span id="status">connecting…</span>
+      <button id="close">Hide</button>
+    </footer>
+    <script>
+      const sessions = new Map();
+      const dot = document.getElementById("dot");
+      const statusEl = document.getElementById("status");
+      const summary = document.getElementById("summary");
+      const main = document.getElementById("main");
+      const closeBtn = document.getElementById("close");
+      closeBtn.onclick = () => window.close();
+
+      window.mst.onStatus((connected) => {
+        dot.className = "dot " + (connected ? "on" : "off");
+        statusEl.textContent = connected ? "connected" : "reconnecting…";
+      });
+
+      window.mst.onSessions((list) => {
+        for (const s of list) sessions.set(s.id, s);
+        render();
+      });
+
+      const STATUS_TEXT = {
+        running: "running",
+        "needs-attention": "NEEDS ATTENTION",
+        idle: "idle",
+        error: "error",
+        unread: "unread",
+        unknown: "unknown",
+      };
+
+      function render() {
+        const all = [...sessions.values()].sort((a, b) =>
+          rank(a.status) - rank(b.status) || b.lastActivityAt - a.lastActivityAt
+        );
+        const attention = all.filter((s) => s.status === "needs-attention").length;
+        const errors = all.filter((s) => s.status === "error").length;
+        summary.textContent =
+          `${all.length} sessions · ${attention} attention · ${errors} error`;
+
+        main.innerHTML = "";
+        if (all.length === 0) {
+          const div = document.createElement("div");
+          div.id = "empty";
+          div.textContent = "no sessions detected — is the daemon running? (mst daemon)";
+          main.appendChild(div);
+          return;
+        }
+        for (const s of all) {
+          const row = document.createElement("div");
+          row.className = "row";
+          const icon = document.createElement("span");
+          icon.className = "icon";
+          icon.textContent = iconFor(s.status);
+          const status = document.createElement("span");
+          status.className = "status st-" + s.status;
+          status.textContent = STATUS_TEXT[s.status] || s.status;
+          const label = document.createElement("span");
+          label.className = "label";
+          label.textContent = s.label;
+          const line = document.createElement("span");
+          line.className = "line";
+          line.textContent = s.lastLine || "";
+          row.append(icon, status, label, line);
+          const tmux = s.transports && s.transports.find((t) => t.type === "tmux");
+          if (tmux) {
+            row.title = "jump to " + tmux.target;
+            row.onclick = () => window.mst.jump(tmux.target, s.id);
+          }
+          main.appendChild(row);
+        }
+      }
+
+      function rank(status) {
+        const order = { "needs-attention": 0, error: 1, running: 2, unread: 3, idle: 4, unknown: 5 };
+        return order[status] ?? 5;
+      }
+
+      function iconFor(status) {
+        switch (status) {
+          case "running": return "●";
+          case "needs-attention": return "▲";
+          case "error": return "✗";
+          case "unread": return "◎";
+          default: return "○";
+        }
+      }
+    </script>
+  </body>
+</html>

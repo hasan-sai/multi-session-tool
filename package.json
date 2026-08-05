@@ -1,0 +1,33 @@
+{
+  "name": "multi-session-tool",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Track every codex / claude / opencode session and flag ones that need your attention",
+  "bin": {
+    "mst": "bin/mst.js"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "tsc -p tsconfig.json && node --test \"dist/**/*.test.js\"",
+    "dev:daemon": "tsx src/daemon/index.ts",
+    "dev:tui": "tsx src/tui/index.ts",
+    "start": "node dist/daemon/index.js",
+    "gui": "electron dist/gui/main.js"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "blessed": "^0.1.81",
+    "ws": "^8.18.0"
+  },
+  "devDependencies": {
+    "@types/blessed": "^0.1.22",
+    "@types/node": "^22.0.0",
+    "@types/ws": "^8.5.10",
+    "electron": "^33.0.0",
+    "tsx": "^4.19.0",
+    "typescript": "^5.6.0"
+  }
+}
