@@ -207,7 +207,9 @@ export function main(): void {
         ? ` jumped to {cyan-fg}${res.detail}{/cyan-fg} — Enter again to focus · q quit`
         : res.kind === "resume"
           ? ` {green-fg}resumed ${s.harness}{/green-fg} in a new terminal — q quit`
-          : ` no jump target for this session · q quit`
+          : res.kind === "attach"
+            ? ` {green-fg}opened ${s.harness}{/green-fg} in a new terminal (${s.cwd ?? ""}) — q quit`
+            : ` no jump target for this session · q quit`
     );
     screen.render();
   };

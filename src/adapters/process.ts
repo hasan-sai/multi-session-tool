@@ -1,9 +1,14 @@
 import { readdirSync, readFileSync, readlinkSync } from "node:fs";
 import { Session } from "../core/session";
+import { Adapter, AdapterResult } from "./adapter";
+import { projectLabel } from "./base";
 
 export interface LiveProcess {
   harness: Session["harness"];
   cwd?: string;
+  pid: number;
+  state: string;
+  startedAt?: number;
 }
 
 const COMM_HARNESS: Record<string, Session["harness"]> = {
@@ -16,12 +21,20 @@ const COMM_HARNESS: Record<string, Session["harness"]> = {
 export function scanLiveHarnesses(): LiveProcess[] {
   const out: LiveProcess[] = [];
   try {
+    const boot = bootTimeMs();
     for (const entry of readdirSync("/proc")) {
       if (!/^\d+$/.test(entry)) continue;
       if (!isActive(entry)) continue;
       const harness = harnessOfPid(entry);
       if (!harness) continue;
-      out.push({ harness, cwd: readCwd(entry) });
+      const pid = Number(entry);
+      out.push({
+        harness,
+        cwd: readCwd(pid),
+        pid,
+        state: stateOf(pid),
+        startedAt: startTimeMs(pid, boot),
+      });
     }
   } catch {
     // /proc unavailable (non-linux): no live process signal
@@ -29,13 +42,65 @@ export function scanLiveHarnesses(): LiveProcess[] {
   return out;
 }
 
+// Normal-terminal harnesses have no transcript until the first turn flushes, so
+// they are only visible through the process table. Synthesize one session per
+// live process; sibling wrapper/binary processes (e.g. the codex node shim and
+// the codex binary) collapse to the one whose comm matches the harness name.
+export class ProcessAdapter implements Adapter {
+  readonly name = "process";
+  readonly harness = "generic" as const;
+
+  async poll(): Promise<AdapterResult> {
+    const now = Date.now();
+    const byKey = new Map<string, LiveProcess[]>();
+
+    for (const p of scanLiveHarnesses()) {
+      if (!p.cwd) continue;
+      const key = `${p.harness}\u0000${p.cwd}`;
+      const list = byKey.get(key) ?? [];
+      list.push(p);
+      byKey.set(key, list);
+    }
+
+    const sessions: Session[] = [];
+    for (const [, procs] of byKey) {
+      // Prefer the real harness binary over its node shim so the pty transport
+      // points at a process that survives (and is findable) on its own.
+      const pick =
+        procs.find((p) => readComm(p.pid) === p.harness) ??
+        procs[0];
+      const startedAt = pick.startedAt ?? now;
+      const running = pick.state === "R" || pick.state === "D";
+      sessions.push({
+        id: `proc:${pick.harness}:${pick.pid}`,
+        harness: pick.harness,
+        label: projectLabel(pick.cwd) ?? `${pick.harness} process`,
+        cwd: pick.cwd,
+        startedAt,
+        status: running ? "running" : "idle",
+        lastActivityAt: startedAt,
+        lastEventAt: startedAt,
+        transports: [{ type: "pty", target: `pid:${pick.pid}` }],
+        messageCount: 0,
+        meta: { procPid: pick.pid, state: pick.state, liveOnly: true },
+      });
+    }
+
+    return { sessions };
+  }
+}
+
 function isActive(pid: string): boolean {
+  const state = stateOf(Number(pid));
+  return state === "R" || state === "S" || state === "D";
+}
+
+function stateOf(pid: number | string): string {
   try {
     const stat = readFileSync(`/proc/${pid}/stat`, "utf8");
-    const state = stat.slice(stat.lastIndexOf(")") + 2, stat.lastIndexOf(")") + 3);
-    return state === "R" || state === "S" || state === "D";
+    return stat.slice(stat.lastIndexOf(")") + 2, stat.lastIndexOf(")") + 3);
   } catch {
-    return false;
+    return "";
   }
 }
 
@@ -54,7 +119,7 @@ function harnessOfPid(pid: string): Session["harness"] | undefined {
   return undefined;
 }
 
-function readComm(pid: string): string | undefined {
+function readComm(pid: number | string): string | undefined {
   try {
     return readFileSync(`/proc/${pid}/comm`, "utf8").trim();
   } catch {
@@ -72,9 +137,31 @@ function readCmdline(pid: string): string {
   }
 }
 
-function readCwd(pid: string): string | undefined {
+function readCwd(pid: number): string | undefined {
   try {
     return readlinkSync(`/proc/${pid}/cwd`);
+  } catch {
+    return undefined;
+  }
+}
+
+function bootTimeMs(): number {
+  try {
+    const btime = /^btime\s+(\d+)/m.exec(readFileSync("/proc/stat", "utf8"));
+    return btime ? Number(btime[1]) * 1000 : 0;
+  } catch {
+    return 0;
+  }
+}
+
+function startTimeMs(pid: number, bootMs: number): number | undefined {
+  try {
+    const stat = readFileSync(`/proc/${pid}/stat`, "utf8");
+    const fields = stat.slice(stat.lastIndexOf(")") + 2).trim().split(/\s+/);
+    const startTicks = Number(fields[19]);
+    if (!Number.isFinite(startTicks)) return undefined;
+    const hz = Number(process.env.MST_CLK_TCK) || 100;
+    return bootMs + (startTicks / hz) * 1000;
   } catch {
     return undefined;
   }
