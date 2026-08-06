@@ -103,6 +103,15 @@ export class OpencodeAdapter implements Adapter {
     const permissionPending = parts.some(
       (p) => p.type === "tool" && p.status === "pending"
     );
+    // opencode writes a tool part before running it and never completes it
+    // while it is blocked on a permission prompt (no step-finish follows, no
+    // new parts stream). So a stuck, uncompleted tool as the newest part with a
+    // quiet session means the assistant is waiting on the user.
+    const newest = parts[0];
+    const pendingApproval =
+      turnComplete &&
+      newest?.type === "tool" &&
+      newest.status !== "completed";
     const lastTextPart = parts.find((p) => p.type === "text" && p.text);
     const askPrompt = askPart?.prompt;
     const lastText = askPrompt ?? lastTextPart?.text;
@@ -132,6 +141,8 @@ export class OpencodeAdapter implements Adapter {
       askPrompt,
       permissionPending,
       turnComplete,
+      pendingApproval,
+      precise: true,
       pendingTurnMs:
         pendingSince !== undefined ? now - pendingSince : undefined,
       lastEventType: lastRole === "user" ? "user_message" : lastRole,
@@ -169,7 +180,7 @@ export class OpencodeAdapter implements Adapter {
       lastLine: lastText ? shortLine(lastText) : undefined,
       transports,
       messageCount: snapshot.messageCount,
-      meta: { dbUpdated: row.time_updated, lastPartAt, turnComplete },
+      meta: { dbUpdated: row.time_updated, lastPartAt, turnComplete, pendingApproval },
     };
   }
 

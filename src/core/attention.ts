@@ -13,6 +13,14 @@ export interface AttentionSnapshot {
   askPrompt?: string;
   permissionPending?: boolean;
   turnComplete?: boolean;
+  // pendingApproval: a live signal that the assistant is blocked waiting on the
+  // user (e.g. a tool part that was never completed). Higher priority than a
+  // plain "turn complete" so finished-but-awaiting-approval is not unread.
+  pendingApproval?: boolean;
+  // precise: the harness's turnComplete is authoritative (no live ask part /
+  // pending signal in its transcript), so we must not guess "needs attention"
+  // from trailing question marks on an otherwise-finished turn.
+  precise?: boolean;
 }
 
 export interface AttentionResult {
@@ -95,8 +103,13 @@ export function classify(snap: AttentionSnapshot): AttentionResult {
   // finished responding — flip to unread instead of waiting out the full
   // "recently active" buffer.
   if (snap.turnComplete && snap.lastRole === "assistant" && idleMs > config.finishGraceMs) {
-    const ask = asksForInput(snap);
-    if (ask) return { status: "needs-attention", reason: ask };
+    if (snap.pendingApproval) {
+      return { status: "needs-attention", reason: "approval" };
+    }
+    if (!snap.precise) {
+      const ask = asksForInput(snap);
+      if (ask) return { status: "needs-attention", reason: ask };
+    }
     return { status: "unread" };
   }
 

@@ -139,6 +139,7 @@ test("classify: completed opencode turn is unread after short grace, not 30s", (
     harness: "opencode",
     idleMs: config.finishGraceMs + 1,
     turnComplete: true,
+    precise: true,
     lastRole: "assistant",
     messageCount: 6,
   });
@@ -150,23 +151,38 @@ test("classify: completed opencode turn still running inside the grace window", 
     harness: "opencode",
     idleMs: 2_000,
     turnComplete: true,
+    precise: true,
     lastRole: "assistant",
     messageCount: 6,
   });
   assert.equal(r.status, "running");
 });
 
-test("classify: completed turn with a question is needs-attention, not unread", () => {
+test("classify: completed opencode turn ending with a question is unread (work completed)", () => {
   const r = classify({
     harness: "opencode",
     idleMs: config.finishGraceMs + 1,
     turnComplete: true,
+    precise: true,
     lastRole: "assistant",
     lastText: "Should I run the migration now?",
     messageCount: 6,
   });
+  assert.equal(r.status, "unread");
+});
+
+test("classify: completed opencode turn blocked on a tool needs approval", () => {
+  const r = classify({
+    harness: "opencode",
+    idleMs: config.finishGraceMs + 1,
+    turnComplete: true,
+    precise: true,
+    pendingApproval: true,
+    lastRole: "assistant",
+    messageCount: 6,
+  });
   assert.equal(r.status, "needs-attention");
-  assert.equal(r.reason, "ask-user");
+  assert.equal(r.reason, "approval");
 });
 
 test("classify: completed turn while user spoke last is not unread", () => {
@@ -174,6 +190,7 @@ test("classify: completed turn while user spoke last is not unread", () => {
     harness: "opencode",
     idleMs: config.finishGraceMs + 1,
     turnComplete: true,
+    precise: true,
     lastRole: "user",
     messageCount: 6,
   });

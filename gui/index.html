@@ -4,162 +4,479 @@
     <meta charset="utf-8" />
     <title>mst</title>
     <style>
+      :root {
+        --bg: #0D0E12;
+        --card: #1A1C23;
+        --sub: #22242D;
+        --sub2: #282A34;
+        --mint: #4ADE80;
+        --lemon: #EFF580;
+        --lilac: #E2CFF7;
+        --red: #F87171;
+        --white: #FFFFFF;
+        --muted: rgba(255, 255, 255, 0.5);
+        --faint: rgba(255, 255, 255, 0.35);
+        --stroke: rgba(255, 255, 255, 0.1);
+        --edge: rgba(255, 255, 255, 0.12);
+        --ink-soft: rgba(255, 255, 255, 0.08);
+        --shadow: 0 16px 32px -8px rgba(0, 0, 0, 0.6);
+        --radius: 20px;
+      }
       * { box-sizing: border-box; margin: 0; padding: 0; }
+      html, body { height: 100%; }
       body {
-        font-family: system-ui, sans-serif;
-        font-size: 12px;
-        background: #101420;
-        color: #e6e9f0;
+        font-family: "Inter", "Plus Jakarta Sans", -apple-system, "SF Pro Display", system-ui, sans-serif;
+        background: transparent;
+        color: var(--white);
+        user-select: none;
+        -webkit-font-smoothing: antialiased;
+      }
+      #app {
         height: 100vh;
         display: flex;
         flex-direction: column;
-        user-select: none;
+        gap: 12px;
+        padding: 14px;
+        border-radius: 26px;
+        overflow: hidden;
+        background:
+          radial-gradient(120% 70% at 88% -12%, rgba(74, 222, 128, 0.1), transparent 55%),
+          radial-gradient(120% 70% at -8% 112%, rgba(226, 207, 247, 0.1), transparent 55%),
+          var(--bg);
+        box-shadow: inset 0 0 0 1px var(--stroke), var(--shadow);
       }
+      /* ---------- header ---------- */
       header {
         display: flex;
         align-items: center;
-        gap: 8px;
-        padding: 8px 12px;
-        background: #171c2c;
-        border-bottom: 1px solid #262c40;
+        gap: 11px;
         -webkit-app-region: drag;
       }
-      header .dot {
-        width: 10px; height: 10px; border-radius: 50%;
-        background: #f59f00;
+      .logo {
+        width: 36px; height: 36px;
+        border-radius: 12px;
+        display: grid; place-items: center;
+        background: linear-gradient(135deg, rgba(74, 222, 128, 0.28), rgba(74, 222, 128, 0.06));
+        border-top: 1px solid rgba(74, 222, 128, 0.45);
+        box-shadow: var(--shadow);
       }
-      header .dot.on { background: #37b24d; }
-      header .dot.off { background: #f03e3e; }
-      header h1 { font-size: 13px; font-weight: 600; flex: 1; }
-      #summary { color: #9098ad; font-size: 11px; }
-      main { flex: 1; overflow-y: auto; padding: 6px; }
-      .row {
+      .logo span { width: 12px; height: 12px; border-radius: 50%; background: var(--mint); }
+      .title { flex: 1; min-width: 0; }
+      .title h1 { font-size: 15px; font-weight: 700; letter-spacing: -0.02em; line-height: 1.1; }
+      .title p {
+        font-size: 9px; text-transform: uppercase; letter-spacing: 0.12em;
+        color: var(--muted); margin-top: 2px;
+      }
+      .actions { display: flex; gap: 8px; -webkit-app-region: no-drag; }
+      .icon-btn {
+        width: 32px; height: 32px;
+        border-radius: 50%;
+        border: 1px solid var(--stroke);
+        border-top: 1px solid var(--edge);
+        background: var(--ink-soft);
+        color: var(--muted);
+        display: grid; place-items: center;
+        cursor: pointer;
+        transition: background 0.12s, transform 0.12s;
+      }
+      .icon-btn:hover { background: rgba(255, 255, 255, 0.14); color: var(--white); }
+      .icon-btn:active { transform: scale(0.94); }
+      .icon-btn svg { width: 14px; height: 14px; }
+      /* ---------- metrics ---------- */
+      .metrics {
+        display: grid;
+        grid-template-columns: repeat(4, 1fr);
+        gap: 10px;
+      }
+      .metric {
+        position: relative;
+        background: linear-gradient(180deg, var(--card), #16181E);
+        border-radius: 18px;
+        border-top: 1px solid var(--edge);
+        border-left: 1px solid rgba(255, 255, 255, 0.04);
+        box-shadow: var(--shadow);
+        padding: 13px 12px 11px;
+        overflow: hidden;
+      }
+      .metric .num {
+        font-size: 27px;
+        font-weight: 500;
+        letter-spacing: -0.03em;
+        line-height: 1;
+        font-variant-numeric: tabular-nums;
+      }
+      .metric .lbl {
+        margin-top: 6px;
+        font-size: 8.5px;
+        text-transform: uppercase;
+        letter-spacing: 0.1em;
+        color: var(--muted);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .metric .glow {
+        position: absolute; top: -18px; right: -18px;
+        width: 56px; height: 56px; border-radius: 50%;
+        opacity: 0.28; filter: blur(18px);
+      }
+      .m-total { color: var(--white); } .m-total .glow { background: var(--white); }
+      .m-running { color: var(--mint); } .m-running .glow { background: var(--mint); }
+      .m-attention { color: var(--lemon); } .m-attention .glow { background: var(--lemon); }
+      .m-unread { color: var(--lilac); } .m-unread .glow { background: var(--lilac); }
+      /* ---------- distribution bar ---------- */
+      .dist {
+        background: var(--card);
+        border-radius: var(--radius);
+        border-top: 1px solid var(--edge);
+        border-left: 1px solid rgba(255, 255, 255, 0.04);
+        box-shadow: var(--shadow);
+        padding: 13px 14px 12px;
+      }
+      .dist .head {
+        display: flex; justify-content: space-between; align-items: center;
+        margin-bottom: 9px;
+      }
+      .dist .lbl {
+        font-size: 9px; text-transform: uppercase; letter-spacing: 0.12em; color: var(--muted);
+      }
+      .dist .legend { display: flex; gap: 9px; align-items: center; }
+      .dist .legend span {
+        display: flex; align-items: center; gap: 4px;
+        font-size: 8.5px; color: var(--faint); text-transform: uppercase; letter-spacing: 0.05em;
+      }
+      .dist .legend i { width: 6px; height: 6px; border-radius: 50%; }
+      .bar {
+        display: flex; gap: 4px; height: 13px;
+      }
+      .bar .seg {
+        border-radius: 9999px;
+        background: var(--sub2);
+        min-width: 0;
+        flex-basis: 0;
+        box-shadow: inset 0 -2px 3px rgba(0, 0, 0, 0.35);
+      }
+      /* ---------- sessions panel ---------- */
+      .panel {
+        flex: 1;
         display: flex;
-        gap: 8px;
-        align-items: baseline;
-        padding: 7px 8px;
-        border-bottom: 1px solid #1c2233;
+        flex-direction: column;
+        min-height: 0;
+        background: var(--sub);
+        border-radius: var(--radius);
+        border-top: 1px solid var(--edge);
+        box-shadow: var(--shadow);
+        overflow: hidden;
+      }
+      .tabs { display: flex; gap: 6px; padding: 10px 12px 0; }
+      .tab {
+        padding: 8px 16px;
+        border-radius: 14px 14px 0 0;
+        background: var(--sub);
+        border-top: 1px solid var(--stroke);
+        color: var(--muted);
+        font-size: 9.5px;
+        text-transform: uppercase;
+        letter-spacing: 0.1em;
         cursor: pointer;
       }
-      .row:hover { background: #1b2133; }
-      .icon { width: 14px; text-align: center; }
-      .status { font-weight: 700; min-width: 118px; }
-      .st-running { color: #37b24d; }
-      .st-needs-attention { color: #f59f00; }
-      .st-error { color: #f03e3e; }
-      .st-unread { color: #15aabf; }
-      .st-idle { color: #6a7387; }
-      .label { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-      .line { color: #9098ad; flex: 2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-      #empty { text-align: center; color: #6a7387; padding: 40px 10px; }
-      footer {
-        padding: 6px 12px;
-        border-top: 1px solid #262c40;
-        background: #171c2c;
+      .tab.active {
+        background: var(--sub2);
+        color: var(--white);
+        border-top: 1px solid var(--edge);
+      }
+      .list {
+        flex: 1;
+        overflow-y: auto;
+        background: var(--sub2);
+        padding: 12px;
         display: flex;
+        flex-direction: column;
+        gap: 9px;
+      }
+      .sess {
+        background: var(--sub2);
+        border-radius: 15px;
+        border: 1px solid rgba(255, 255, 255, 0.06);
+        border-top: 1px solid var(--edge);
+        padding: 10px 12px;
+        cursor: pointer;
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        transition: transform 0.12s, box-shadow 0.12s, background 0.12s;
+      }
+      .sess:hover {
+        transform: translateY(-1px);
+        background: #2E313D;
+        box-shadow: 0 12px 26px -10px rgba(0, 0, 0, 0.7);
+      }
+      .sess .top { display: flex; align-items: center; gap: 8px; min-width: 0; }
+      .sess .dot { width: 9px; height: 9px; border-radius: 50%; flex: none; }
+      .sess .name {
+        flex: 1; min-width: 0;
+        font-size: 12.5px; font-weight: 600; letter-spacing: -0.01em;
+        white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+      }
+      .sess .badge {
+        padding: 3px 10px;
+        border-radius: 9999px;
+        font-size: 8.5px; font-weight: 700;
+        text-transform: uppercase; letter-spacing: 0.07em;
+        flex: none;
+      }
+      .sess .meta { display: flex; align-items: center; gap: 7px; min-width: 0; }
+      .sess .harness {
+        flex: none;
+        background: var(--ink-soft);
+        border: 1px solid var(--stroke);
+        color: var(--muted);
+        padding: 2px 9px;
+        border-radius: 9999px;
+        font-size: 9px; text-transform: uppercase; letter-spacing: 0.08em;
+      }
+      .sess .line {
+        flex: 1; min-width: 0;
+        color: var(--faint);
+        font-size: 10px;
+        white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+      }
+      .sess .age { flex: none; color: rgba(255, 255, 255, 0.3); font-size: 9.5px; }
+      #empty {
+        height: 100%;
+        display: grid; place-items: center;
+        color: var(--muted);
+        font-size: 11.5px;
+        text-align: center;
+        line-height: 1.6;
+        padding: 0 20px;
+      }
+      /* ---------- footer ---------- */
+      footer {
+        display: flex;
+        align-items: center;
         justify-content: space-between;
-        color: #9098ad;
+        gap: 10px;
       }
-      footer button {
-        background: #2a3148; color: #e6e9f0; border: none;
-        padding: 3px 10px; border-radius: 4px; cursor: pointer;
+      #status {
+        display: flex; align-items: center; gap: 8px;
+        background: var(--ink-soft);
+        border: 1px solid var(--stroke);
+        border-top: 1px solid var(--edge);
+        color: var(--muted);
+        padding: 8px 14px;
+        border-radius: 9999px;
+        font-size: 10.5px;
+        letter-spacing: 0.02em;
       }
+      #status .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--lemon); }
+      #status.on .dot { background: var(--mint); box-shadow: 0 0 8px rgba(74, 222, 128, 0.8); }
+      #status.off .dot { background: var(--red); }
+      .btn-primary {
+        background: var(--white);
+        color: #000;
+        border: none;
+        border-radius: 9999px;
+        padding: 10px 22px;
+        font-family: inherit;
+        font-size: 12px;
+        font-weight: 700;
+        letter-spacing: 0.01em;
+        cursor: pointer;
+        box-shadow: 0 8px 20px -6px rgba(255, 255, 255, 0.35);
+        transition: transform 0.12s, box-shadow 0.12s;
+      }
+      .btn-primary:hover { transform: translateY(-1px); box-shadow: 0 12px 24px -6px rgba(255, 255, 255, 0.4); }
+      .btn-primary:active { transform: scale(0.97); }
+      /* ---------- scrollbar ---------- */
+      ::-webkit-scrollbar { width: 6px; }
+      ::-webkit-scrollbar-track { background: transparent; }
+      ::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.12); border-radius: 9999px; }
     </style>
   </head>
   <body>
-    <header>
-      <span id="dot" class="dot"></span>
-      <h1>mst</h1>
-      <span id="summary">—</span>
-    </header>
-    <main id="main"></main>
-    <footer>
-      <span id="status">connecting…</span>
-      <button id="close">Hide</button>
-    </footer>
+    <div id="app">
+      <header>
+        <div class="logo"><span></span></div>
+        <div class="title">
+          <h1>mst</h1>
+          <p>multi-session dashboard</p>
+        </div>
+        <div class="actions">
+          <button class="icon-btn" id="hide" title="Hide">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+              <line x1="4" y1="12" x2="20" y2="12" />
+            </svg>
+          </button>
+          <button class="icon-btn" id="quit" title="Quit">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+              <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
+              <polyline points="16 17 21 12 16 7" />
+              <line x1="21" y1="12" x2="9" y2="12" />
+            </svg>
+          </button>
+        </div>
+      </header>
+
+      <section class="metrics">
+        <div class="metric m-total"><span class="glow"></span><div class="num" id="m-total">–</div><div class="lbl">Total</div></div>
+        <div class="metric m-running"><span class="glow"></span><div class="num" id="m-running">–</div><div class="lbl">Running</div></div>
+        <div class="metric m-attention"><span class="glow"></span><div class="num" id="m-attention">–</div><div class="lbl">Attention</div></div>
+        <div class="metric m-unread"><span class="glow"></span><div class="num" id="m-unread">–</div><div class="lbl">Unread</div></div>
+      </section>
+
+      <section class="dist">
+        <div class="head">
+          <span class="lbl">Session distribution</span>
+          <span class="legend" id="legend"></span>
+        </div>
+        <div class="bar" id="bar"></div>
+      </section>
+
+      <section class="panel">
+        <div class="tabs">
+          <div class="tab active">Sessions</div>
+        </div>
+        <div class="list" id="list"></div>
+      </section>
+
+      <footer>
+        <div id="status"><span class="dot"></span><span id="statustxt">connecting…</span></div>
+        <button class="btn-primary" id="hidebtn">Hide</button>
+      </footer>
+    </div>
     <script>
       const sessions = new Map();
-      const dot = document.getElementById("dot");
-      const statusEl = document.getElementById("status");
-      const summary = document.getElementById("summary");
-      const main = document.getElementById("main");
-      const closeBtn = document.getElementById("close");
-      closeBtn.onclick = () => window.close();
+      const $ = (id) => document.getElementById(id);
+      const dot = $("dot");
+      const list = $("list");
+
+      $("hide").onclick = $("hidebtn").onclick = () => window.close();
+      $("quit").onclick = () => window.mst.quit();
 
       window.mst.onStatus((connected) => {
-        dot.className = "dot " + (connected ? "on" : "off");
-        statusEl.textContent = connected ? "connected" : "reconnecting…";
+        const el = $("status");
+        el.className = connected ? "on" : "off";
+        $("statustxt").textContent = connected ? "connected" : "reconnecting…";
       });
 
-      window.mst.onSessions((list) => {
-        for (const s of list) sessions.set(s.id, s);
+      window.mst.onSessions((incoming) => {
+        const ids = new Set(incoming.map((s) => s.id));
+        for (const id of [...sessions.keys()]) if (!ids.has(id)) sessions.delete(id);
+        for (const s of incoming) sessions.set(s.id, s);
         render();
       });
 
       const STATUS_TEXT = {
         running: "running",
-        "needs-attention": "NEEDS ATTENTION",
+        "needs-attention": "attention",
         idle: "idle",
         error: "error",
         unread: "unread",
         unknown: "unknown",
       };
-
-      function render() {
-        const all = [...sessions.values()].sort((a, b) =>
-          rank(a.status) - rank(b.status) || b.lastActivityAt - a.lastActivityAt
-        );
-        const attention = all.filter((s) => s.status === "needs-attention").length;
-        const errors = all.filter((s) => s.status === "error").length;
-        summary.textContent =
-          `${all.length} sessions · ${attention} attention · ${errors} error`;
-
-        main.innerHTML = "";
-        if (all.length === 0) {
-          const div = document.createElement("div");
-          div.id = "empty";
-          div.textContent = "no sessions detected — is the daemon running? (mst daemon)";
-          main.appendChild(div);
-          return;
-        }
-        for (const s of all) {
-          const row = document.createElement("div");
-          row.className = "row";
-          const icon = document.createElement("span");
-          icon.className = "icon";
-          icon.textContent = iconFor(s.status);
-          const status = document.createElement("span");
-          status.className = "status st-" + s.status;
-          status.textContent = STATUS_TEXT[s.status] || s.status;
-          const label = document.createElement("span");
-          label.className = "label";
-          label.textContent = s.label;
-          const line = document.createElement("span");
-          line.className = "line";
-          line.textContent = s.lastLine || "";
-          row.append(icon, status, label, line);
-          const tmux = s.transports && s.transports.find((t) => t.type === "tmux");
-          if (tmux) {
-            row.title = "jump to " + tmux.target;
-            row.onclick = () => window.mst.jump(tmux.target, s.id);
-          }
-          main.appendChild(row);
-        }
-      }
+      const ACCENT = {
+        running: "#4ADE80",
+        "needs-attention": "#EFF580",
+        unread: "#E2CFF7",
+        error: "#F87171",
+        idle: "#9CA3AF",
+        unknown: "#9CA3AF",
+      };
 
       function rank(status) {
         const order = { "needs-attention": 0, error: 1, running: 2, unread: 3, idle: 4, unknown: 5 };
         return order[status] ?? 5;
       }
 
-      function iconFor(status) {
-        switch (status) {
-          case "running": return "●";
-          case "needs-attention": return "▲";
-          case "error": return "✗";
-          case "unread": return "◎";
-          default: return "○";
+      function render() {
+        const all = [...sessions.values()].sort(
+          (a, b) => rank(a.status) - rank(b.status) || b.lastActivityAt - a.lastActivityAt
+        );
+        const count = (s) => all.filter((x) => x.status === s).length;
+        $("m-total").textContent = all.length;
+        $("m-running").textContent = count("running");
+        $("m-attention").textContent = count("needs-attention") + count("error");
+        $("m-unread").textContent = count("unread");
+
+        const bar = $("bar");
+        bar.innerHTML = "";
+        const legend = $("legend");
+        legend.innerHTML = "";
+        for (const status of ["running", "needs-attention", "unread", "idle"]) {
+          const n = count(status);
+          const seg = document.createElement("div");
+          seg.className = "seg";
+          seg.style.flexGrow = String(Math.max(n, 0.001));
+          seg.style.background = ACCENT[status];
+          bar.appendChild(seg);
+          const lg = document.createElement("span");
+          lg.innerHTML = `<i style="background:${ACCENT[status]}"></i>${n}`;
+          legend.appendChild(lg);
         }
+
+        list.innerHTML = "";
+        if (all.length === 0) {
+          const div = document.createElement("div");
+          div.id = "empty";
+          div.textContent = "no sessions detected — is the daemon running? (mst daemon)";
+          list.appendChild(div);
+          return;
+        }
+        for (const s of all) {
+          const card = document.createElement("div");
+          card.className = "sess";
+          const top = document.createElement("div");
+          top.className = "top";
+          const d = document.createElement("span");
+          d.className = "dot";
+          d.style.background = ACCENT[s.status] || ACCENT.idle;
+          const name = document.createElement("span");
+          name.className = "name";
+          name.textContent = s.label;
+          const badge = document.createElement("span");
+          badge.className = "badge";
+          badge.textContent = STATUS_TEXT[s.status] || s.status;
+          badge.style.background = hexA(ACCENT[s.status], 0.16);
+          badge.style.color = ACCENT[s.status] || ACCENT.idle;
+          top.append(d, name, badge);
+
+          const meta = document.createElement("div");
+          meta.className = "meta";
+          const harness = document.createElement("span");
+          harness.className = "harness";
+          harness.textContent = s.harness;
+          const line = document.createElement("span");
+          line.className = "line";
+          line.textContent = s.lastLine || "no output yet";
+          const age = document.createElement("span");
+          age.className = "age";
+          age.textContent = ageFor(s.status, s.lastActivityAt);
+          meta.append(harness, line, age);
+
+          card.append(top, meta);
+          const tmux = s.transports && s.transports.find((t) => t.type === "tmux");
+          if (tmux) {
+            card.title = "jump to " + tmux.target;
+            card.onclick = () => window.mst.jump(tmux.target, s.id);
+          }
+          list.appendChild(card);
+        }
+      }
+
+      function hexA(hex, a) {
+        const r = parseInt(hex.slice(1, 3), 16);
+        const g = parseInt(hex.slice(3, 5), 16);
+        const b = parseInt(hex.slice(5, 7), 16);
+        return `rgba(${r}, ${g}, ${b}, ${a})`;
+      }
+
+      function ageFor(status, ts) {
+        if (status === "running") return "now";
+        const ms = Date.now() - ts;
+        if (ms < 60_000) return Math.round(ms / 1000) + "s ago";
+        if (ms < 3_600_000) return Math.round(ms / 60_000) + "m ago";
+        return Math.round(ms / 3_600_000) + "h ago";
       }
     </script>
   </body>

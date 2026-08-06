@@ -23,8 +23,8 @@ let client: DaemonClient | null = null;
 function createIcon(size: number): Electron.NativeImage {
   const svg = Buffer.from(
     `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}">
-       <circle cx="${size / 2}" cy="${size / 2}" r="${size / 2 - 2}" fill="#4c6ef5"/>
-       <circle cx="${size / 2}" cy="${size / 2}" r="${size / 6}" fill="#ffffff"/>
+       <circle cx="${size / 2}" cy="${size / 2}" r="${size / 2 - 2}" fill="#4ADE80"/>
+       <circle cx="${size / 2}" cy="${size / 2}" r="${size / 6}" fill="#0D0E12"/>
      </svg>`
   );
   return nativeImage.createFromDataURL(
@@ -35,13 +35,15 @@ function createIcon(size: number): Electron.NativeImage {
 function createWindow(): void {
   const { width, height } = scr.getPrimaryDisplay().workAreaSize;
   win = new BrowserWindow({
-    width: 440,
-    height: 440,
-    x: width - 460,
-    y: height - 460,
+    width: 480,
+    height: 660,
+    x: width - 500,
+    y: height - 680,
     alwaysOnTop: true,
     frame: false,
-    resizable: true,
+    resizable: false,
+    transparent: true,
+    backgroundColor: "#00000000",
     skipTaskbar: true,
     webPreferences: {
       preload: join(__dirname, "preload.js"),
@@ -95,6 +97,8 @@ ipcMain.on("jump", (_e, target: string, id?: string) => {
   if (id) client?.markSeen(id);
   tmuxJump(target);
 });
+
+ipcMain.on("quit", () => app.quit());
 
 app.whenReady().then(() => {
   createTray();
