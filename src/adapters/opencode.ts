@@ -29,6 +29,7 @@ interface ParsedPart {
   text?: string;
   status?: string;
   prompt?: string;
+  streaming?: boolean;
 }
 
 export class OpencodeAdapter implements Adapter {
@@ -100,18 +101,27 @@ export class OpencodeAdapter implements Adapter {
     // for this setup, so the part table is the only accurate activity and
     // "waiting on the user" signal.
     const askPart = parts.find((p) => p.type === "ask");
+    // A tool part sits in "pending" only for the instant before it starts
+    // streaming (opencode flips it to "running" and writes `metadata.output`),
+    // so a pending part that stays frozen marks a real permission wait.
     const permissionPending = parts.some(
-      (p) => p.type === "tool" && p.status === "pending"
+      (p) =>
+        p.type === "tool" &&
+        p.status === "pending" &&
+        now - p.time >= config.finishGraceMs
     );
-    // opencode writes a tool part before running it and never completes it
+    // opencode writes a tool part before running it and keeps it uncompleted
     // while it is blocked on a permission prompt (no step-finish follows, no
-    // new parts stream). So a stuck, uncompleted tool as the newest part with a
-    // quiet session means the assistant is waiting on the user.
+    // new parts stream, and the part is frozen at "running" — session
+    // time_updated lags behind the part, so turnComplete stays false). A tool
+    // that is actually executing streams output through `metadata.output`, so
+    // the absence of that stream on the newest uncompleted tool means the
+    // assistant is waiting on the user.
     const newest = parts[0];
     const pendingApproval =
-      turnComplete &&
       newest?.type === "tool" &&
-      newest.status !== "completed";
+      (newest.status === "running" || newest.status === "pending") &&
+      !newest.streaming;
     const lastTextPart = parts.find((p) => p.type === "text" && p.text);
     const askPrompt = askPart?.prompt;
     const lastText = askPrompt ?? lastTextPart?.text;
@@ -215,6 +225,10 @@ export class OpencodeAdapter implements Adapter {
           : typeof d["question"] === "string"
             ? d["question"]
             : undefined;
+      const metadata =
+        state && typeof state["metadata"] === "object" && state["metadata"] !== null
+          ? (state["metadata"] as Record<string, unknown>)
+          : undefined;
       parts.push({
         type,
         time: Number(r.time_updated) || 0,
@@ -224,6 +238,7 @@ export class OpencodeAdapter implements Adapter {
           state && typeof state["status"] === "string"
             ? state["status"]
             : undefined,
+        streaming: typeof metadata?.["output"] === "string",
       });
     }
     return parts;
