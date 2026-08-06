@@ -303,7 +303,7 @@
           <p>multi-session dashboard</p>
         </div>
         <div class="actions">
-          <button class="icon-btn" id="hide" title="Hide">
+          <button class="icon-btn" id="hide" title="Minimize to dock">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
               <line x1="4" y1="12" x2="20" y2="12" />
             </svg>
@@ -351,7 +351,7 @@
       const dot = $("dot");
       const list = $("list");
 
-      $("hide").onclick = $("hidebtn").onclick = () => window.close();
+      $("hide").onclick = $("hidebtn").onclick = () => window.mst.minimize();
       $("quit").onclick = () => window.mst.quit();
 
       window.mst.onStatus((connected) => {

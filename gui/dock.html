@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>mst</title>
+    <style>
+      * { box-sizing: border-box; margin: 0; padding: 0; }
+      html, body { height: 100%; }
+      body { background: transparent; font-family: "Inter", system-ui, sans-serif; }
+      #pill {
+        width: 100%;
+        height: 100%;
+        display: flex;
+        align-items: center;
+        gap: 9px;
+        padding: 0 8px 0 12px;
+        border-radius: 9999px;
+        background:
+          radial-gradient(120% 70% at 88% -12%, rgba(74, 222, 128, 0.18), transparent 55%),
+          #0D0E12;
+        box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.1),
+          0 12px 28px -8px rgba(0, 0, 0, 0.7);
+        color: #fff;
+        user-select: none;
+        cursor: pointer;
+        overflow: hidden;
+      }
+      .logo {
+        flex: none;
+        width: 26px; height: 26px; border-radius: 50%;
+        display: grid; place-items: center;
+        background: linear-gradient(135deg, rgba(74, 222, 128, 0.3), rgba(74, 222, 128, 0.06));
+        border-top: 1px solid rgba(74, 222, 128, 0.45);
+      }
+      .logo span { width: 9px; height: 9px; border-radius: 50%; background: #4ADE80; }
+      .meta { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.2; }
+      #count {
+        font-size: 12px; font-weight: 700; letter-spacing: -0.01em;
+        white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+      }
+      #count.alert { color: #EFF580; }
+      #sub {
+        font-size: 8.5px; text-transform: uppercase; letter-spacing: 0.08em;
+        color: rgba(255, 255, 255, 0.45);
+        white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+      }
+      #close {
+        flex: none;
+        width: 20px; height: 20px; border-radius: 50%;
+        display: grid; place-items: center;
+        border: none; background: rgba(255, 255, 255, 0.08);
+        color: rgba(255, 255, 255, 0.55);
+        cursor: pointer; font-size: 13px; line-height: 1;
+        padding: 0 0 1px;
+      }
+      #close:hover { background: rgba(248, 113, 113, 0.25); color: #F87171; }
+    </style>
+  </head>
+  <body>
+    <div id="pill">
+      <div class="logo"><span></span></div>
+      <div class="meta">
+        <span class="count" id="count">&ndash;</span>
+        <span class="sub" id="sub">mst</span>
+      </div>
+      <button id="close" title="Quit">&times;</button>
+    </div>
+    <script>
+      const $ = (id) => document.getElementById(id);
+      const pill = $("pill");
+      const close = $("close");
+
+      pill.addEventListener("click", (e) => {
+        if (e.target !== close) window.mst.expand();
+      });
+      close.addEventListener("click", (e) => {
+        e.stopPropagation();
+        window.mst.quit();
+      });
+
+      window.mst.onDock((d) => {
+        const count = $("count");
+        if (d.attention > 0) {
+          count.textContent = d.attention + " need";
+          count.classList.add("alert");
+          $("sub").textContent = "attention";
+        } else {
+          count.textContent = d.count + " sess";
+          count.classList.remove("alert");
+          $("sub").textContent = d.connected ? "online" : "offline";
+        }
+      });
+    </script>
+  </body>
+</html>

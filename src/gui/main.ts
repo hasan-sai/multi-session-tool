@@ -18,8 +18,13 @@ const SMOKE = process.argv.includes("--smoke");
 app.disableHardwareAcceleration();
 
 let win: BrowserWindow | null = null;
+let dock: BrowserWindow | null = null;
 let tray: Tray | null = null;
 let client: DaemonClient | null = null;
+let connected = false;
+
+const DOCK_W = 168;
+const DOCK_H = 50;
 
 function createIcon(size: number): Electron.NativeImage {
   const svg = Buffer.from(
@@ -57,22 +62,79 @@ function createWindow(): void {
   });
 }
 
+// Small always-on-top pill pinned to the bottom-right corner that appears when
+// the dashboard is hidden, so there is always a way back without the tray.
+function createDock(): void {
+  dock = new BrowserWindow({
+    width: DOCK_W,
+    height: DOCK_H,
+    frame: false,
+    resizable: false,
+    transparent: true,
+    backgroundColor: "#00000000",
+    alwaysOnTop: true,
+    skipTaskbar: true,
+    show: false,
+    webPreferences: {
+      preload: join(__dirname, "preload.js"),
+    },
+  });
+  dock.setAlwaysOnTop(true, "screen-saver");
+  dock.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+  void dock.loadFile(join(__dirname, "..", "..", "gui", "dock.html"));
+  const { workArea } = scr.getPrimaryDisplay();
+  dock.setPosition(
+    workArea.x + workArea.width - DOCK_W - 18,
+    workArea.y + workArea.height - DOCK_H - 18
+  );
+  dock.on("closed", () => {
+    dock = null;
+  });
+}
+
+function showDock(): void {
+  if (!dock) createDock();
+  dock?.show();
+}
+
+function hideDock(): void {
+  dock?.hide();
+}
+
+function expandFromDock(): void {
+  hideDock();
+  if (!win) createWindow();
+  win?.show();
+}
+
+function updateDock(): void {
+  const list = [...allSessions.values()];
+  dock?.webContents.send("dock", {
+    connected,
+    count: list.length,
+    attention: list.filter(
+      (s) => s.status === "needs-attention" || s.status === "error"
+    ).length,
+  });
+}
+
 function createTray(): void {
   tray = new Tray(createIcon(22));
   tray.setToolTip("mst — multi-session dashboard");
   tray.setContextMenu(
     Menu.buildFromTemplate([
-      { label: "Show dashboard", click: () => (win ? win.show() : createWindow()) },
-      { label: "Hide", click: () => win?.hide() },
+      { label: "Show dashboard", click: () => expandFromDock() },
+      { label: "Hide", click: () => { win?.hide(); showDock(); } },
       { type: "separator" },
       { label: "Quit", click: () => app.quit() },
     ])
   );
   tray.on("click", () => {
-    if (win) {
-      win.isVisible() ? win.hide() : win.show();
+    if (win && win.isVisible()) {
+      win.hide();
+      showDock();
     } else {
-      createWindow();
+      expandFromDock();
     }
   });
 }
@@ -91,8 +153,16 @@ function connect(): void {
     allSessions.set(s.id, s);
     forward();
   });
-  client.on("open", () => send("status", true));
-  client.on("close", () => send("status", false));
+  client.on("open", () => {
+    connected = true;
+    send("status", true);
+    updateDock();
+  });
+  client.on("close", () => {
+    connected = false;
+    send("status", false);
+    updateDock();
+  });
   client.connect();
 }
 
@@ -113,6 +183,7 @@ function forward(): void {
   if (sig === lastSig) return;
   lastSig = sig;
   send("sessions", list);
+  updateDock();
 }
 
 function send(channel: string, payload: unknown): void {
@@ -126,6 +197,15 @@ ipcMain.on("jump", (_e, session: Session) => {
 });
 
 ipcMain.on("quit", () => app.quit());
+
+ipcMain.on("minimize", () => {
+  win?.hide();
+  showDock();
+});
+
+ipcMain.on("expand", () => {
+  expandFromDock();
+});
 
 app.whenReady().then(() => {
   createTray();
