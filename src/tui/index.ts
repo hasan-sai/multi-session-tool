@@ -30,9 +30,29 @@ function argUrl(argv: string[]): string | undefined {
 
 export function main(): void {
   const url = argUrl(process.argv.slice(2));
+  const PAL = {
+    bg: 233, // near-black panel background
+    selectBg: 33, // bright blue for the selected row
+    border: 240, // visible grey border
+    focusBorder: 39, // bright cyan border when focused
+    text: 252, // near-white body text
+    dim: 245, // muted text
+    black: 0,
+  };
+
   const screen = blessed.screen({
     smartCSR: true,
+    term: "xterm-256color",
     title: "mst — multi-session agent dashboard",
+  });
+
+  // Full-screen background so no terminal theme ever shows through.
+  const backdrop = blessed.box({
+    top: 0,
+    left: 0,
+    width: "100%",
+    height: "100%",
+    style: { bg: PAL.bg } as never,
   });
 
   const header = blessed.box({
@@ -40,34 +60,56 @@ export function main(): void {
     left: 0,
     width: "100%",
     height: 1,
-    style: { fg: "cyan" },
+    tags: true,
+    style: { fg: "cyan", bg: PAL.bg } as never,
   });
 
-  const list = blessed.list({
+  const headerRule = blessed.box({
     top: 1,
     left: 0,
     width: "100%",
-    height: "100%-6",
+    height: 1,
+    style: { bg: PAL.border } as never,
+  });
+
+  const sidebar = blessed.list({
+    top: 2,
+    left: 0,
+    width: "42%",
+    height: "100%-3",
     keys: true,
     mouse: true,
     tags: true,
     interactive: true,
+    scrollbar: { ch: "│", style: { bg: PAL.bg } },
     style: {
-      selected: { bg: "blue", fg: "white" },
-    },
-    border: { type: "line" },
+      selected: { bg: PAL.selectBg, fg: "white", bold: true },
+      fg: PAL.text,
+      bg: PAL.bg,
+    } as never,
+  });
+
+  const separator = blessed.box({
+    top: 2,
+    left: "42%",
+    width: 1,
+    height: "100%-3",
+    style: { bg: PAL.border } as never,
   });
 
   const details = blessed.box({
-    top: "100%-5",
-    left: 0,
-    width: "100%",
-    height: 5,
-    border: { type: "line" },
+    top: 2,
+    left: "43%",
+    width: "57%",
+    height: "100%-3",
     tags: true,
     scrollable: true,
     alwaysScroll: true,
     content: "",
+    style: {
+      fg: PAL.text,
+      bg: PAL.bg,
+    } as never,
   });
 
   const footer = blessed.box({
@@ -75,12 +117,15 @@ export function main(): void {
     left: 0,
     width: "100%",
     height: 1,
-    style: { fg: "gray" },
-    content: " ↑/↓ or j/k move · Enter jump to session · q quit",
+    style: { fg: PAL.dim, bg: PAL.bg } as never,
+    content: " ↑/↓ j/k move · Enter jump to session · q quit",
   });
 
+  screen.append(backdrop);
   screen.append(header);
-  screen.append(list);
+  screen.append(headerRule);
+  screen.append(sidebar);
+  screen.append(separator);
   screen.append(details);
   screen.append(footer);
 
@@ -91,32 +136,31 @@ export function main(): void {
   const render = (): void => {
     const now = Date.now();
     order = sortSessions([...sessions.values()]);
+    const running = order.filter((s) => s.status === "running").length;
     const attention = order.filter((s) => s.status === "needs-attention").length;
     const errors = order.filter((s) => s.status === "error").length;
     const unread = order.filter((s) => s.status === "unread").length;
 
     header.setContent(
-      ` mst — ${order.length} session(s)  ·  ${order.filter((s) => s.status === "running").length} running  ·  ${attention} need attention  ·  ${errors} error  ·  ${unread} unread  ·  ${connected ? "daemon:connected" : "daemon:reconnecting"}`
+      ` {cyan-fg}●{/cyan-fg} {bold}mst{/bold}   ${order.length} session${order.length === 1 ? "" : "s"}  ·  {green-fg}${running} running{/green-fg}  ·  {yellow-fg}${attention} attention{/yellow-fg}  ·  {cyan-fg}${unread} unread{/cyan-fg}  ·  {red-fg}${errors} error{/red-fg}  ·  ${connected ? "{green-fg}● daemon{/green-fg}" : "{red-fg}● reconnecting{/red-fg}"}`
     );
 
-    const width = Math.max(10, (screen.cols || 120) - 4);
+    const innerWidth = Math.max(20, Math.floor((screen.cols || 120) * 0.42) - 3);
     const items = order.map((s) => {
       const color = STATUS_STYLE[s.status];
       const icon = STATUS_ICON[s.status];
-      const reason = s.attentionReason ? ` [${s.attentionReason}]` : "";
-      const statusText =
-        s.status === "needs-attention" ? "NEEDS ATTENTION" : s.status;
-      const ageText =
-        s.status === "running" ? "now" : formatAge(now - s.lastActivityAt);
-      const text = `${icon} ${statusText.padEnd(16)}${reason} ${s.harness.padEnd(8)} ${ageText.padStart(5)} ${String(s.messageCount).padStart(4)} ${s.label}`;
-      const trimmed = text.length > width ? `${text.slice(0, width - 1)}…` : text;
-      return `{${color}-fg}{bold}${trimmed}{/bold}{/${color}-fg}`;
+      const age = s.status === "running" ? "now" : formatAge(now - s.lastActivityAt);
+      const meta = `${age.padStart(5)}  ${String(s.messageCount).padStart(3)}`;
+      const label = `${s.harness.padEnd(10)}${s.label}`;
+      const pad = Math.max(0, innerWidth - icon.length - label.length - meta.length - 4);
+      const row = `${icon} ${label}${" ".repeat(pad)}${meta}`;
+      return `{${color}-fg}{bold}${row}{/bold}{/${color}-fg}`;
     });
 
     const sel = selectedIndex();
-    list.setItems(items.length > 0 ? items : ["{gray-fg}no sessions detected{/gray-fg}"]);
+    sidebar.setItems(items.length > 0 ? items : ["{245-fg}no sessions detected{/245-fg}"]);
     if (items.length > 0) {
-      list.select(Math.min(sel, items.length - 1));
+      sidebar.select(Math.min(sel, items.length - 1));
     }
 
     showDetails(order[selectedIndex()]);
@@ -124,21 +168,32 @@ export function main(): void {
   };
 
   const selectedIndex = (): number =>
-    (list as unknown as { selected: number }).selected ?? 0;
+    (sidebar as unknown as { selected: number }).selected ?? 0;
 
   const showDetails = (s: Session | undefined): void => {
     if (!s) {
-      details.setContent("");
+      details.setContent(
+        `\n\n  {245-fg}{bold}no session selected{/bold}{/245-fg}\n\n  {245-fg}waiting for sessions to appear…{/245-fg}`
+      );
       return;
     }
+    const color = STATUS_STYLE[s.status];
+    const icon = STATUS_ICON[s.status];
+    const now = Date.now();
     const tmuxTarget = s.transports.find((t) => t.type === "tmux")?.target;
     const lines = [
-      `{bold}${s.label}{/bold}  ·  ${s.harness}  ·  ${s.status}${s.attentionReason ? ` (${s.attentionReason})` : ""}  ·  started ${new Date(s.startedAt).toLocaleString()}`,
-      s.cwd ? `cwd: ${s.cwd}` : "",
-      s.lastLine ? `last: ${s.lastLine}` : "",
+      "",
+      `  {${color}-fg}${icon}{/${color}-fg}  {bold}${s.label}{/bold}   {245-fg}${s.harness}{/245-fg}${s.model ? `  ${s.model}` : ""}`,
+      "",
+      `  {bold}status{/bold}       {${color}-fg}${s.status}{/${color}-fg}${s.attentionReason ? `  ({yellow-fg}${s.attentionReason}{/yellow-fg})` : ""}`,
+      `  {bold}started{/bold}      ${new Date(s.startedAt).toLocaleString()}`,
+      `  {bold}activity{/bold}     ${formatAge(Math.max(0, now - s.lastActivityAt))} ago`,
+      `  {bold}messages{/bold}     ${s.messageCount}`,
+      s.cwd ? `  {bold}cwd{/bold}         ${s.cwd}` : "",
+      s.lastLine ? `  {bold}last{/bold}        ${s.lastLine}` : "",
       tmuxTarget
-        ? `tmux: ${tmuxTarget}  (Enter to jump)`
-        : "no tmux target — transcripts only",
+        ? `  {bold}tmux{/bold}        {cyan-fg}${tmuxTarget}{/cyan-fg}   (Enter to jump)`
+        : `  {bold}tmux{/bold}        {245-fg}none — transcripts only{/245-fg}`,
     ].filter((l) => l.length > 0);
     details.setContent(lines.join("\n"));
   };
@@ -148,21 +203,20 @@ export function main(): void {
     if (!s) return;
     client.markSeen(s.id);
     const tmuxTarget = s.transports.find((t) => t.type === "tmux")?.target;
-    if (tmuxTarget) {
-      tmuxJump(tmuxTarget);
-      footer.setContent(" jumped to tmux target — q quit");
-      screen.render();
-    } else {
-      footer.setContent(" no tmux target for this session — q quit");
-      screen.render();
-    }
+    footer.setContent(
+      tmuxTarget
+        ? ` jumped to {cyan-fg}${tmuxTarget}{/cyan-fg} — Enter again to focus · q quit`
+        : " no tmux target for this session · q quit"
+    );
+    if (tmuxTarget) tmuxJump(tmuxTarget);
+    screen.render();
   };
 
-  list.on("select item", (_item: unknown, index: number) => {
+  sidebar.on("select item", (_item: unknown, index: number) => {
     showDetails(order[index]);
     screen.render();
   });
-  list.on("select", () => jump());
+  sidebar.on("select", () => jump());
 
   const client = new DaemonClient({ url });
   client.on("snapshot", (list2: Session[]) => {
@@ -193,8 +247,8 @@ export function main(): void {
 
   setInterval(render, 1000);
 
-  screen.key(["j", "down"], () => list.down(1));
-  screen.key(["k", "up"], () => list.up(1));
+  screen.key(["j", "down"], () => sidebar.down(1));
+  screen.key(["k", "up"], () => sidebar.up(1));
   screen.key(["enter"], () => jump());
   screen.key(["q", "C-c"], () => {
     client.close();
