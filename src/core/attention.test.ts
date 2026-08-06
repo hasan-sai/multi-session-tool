@@ -197,3 +197,30 @@ test("classify: completed turn while user spoke last is not unread", () => {
   assert.notEqual(r.status, "unread");
   assert.notEqual(r.status, "needs-attention");
 });
+
+test("classify: mid-turn escalated call awaiting output is approval", () => {
+  const r = classify({
+    harness: "codex",
+    idleMs: config.finishGraceMs + 1,
+    turnComplete: false,
+    pendingApproval: true,
+    lastRole: "assistant",
+    lastEventType: "task_started",
+    pendingTurnMs: 60_000,
+    messageCount: 4,
+  });
+  assert.equal(r.status, "needs-attention");
+  assert.equal(r.reason, "approval");
+});
+
+test("classify: escalated call while transcript is still fresh stays running", () => {
+  const r = classify({
+    harness: "codex",
+    idleMs: 2_000,
+    turnComplete: false,
+    pendingApproval: true,
+    lastRole: "assistant",
+    messageCount: 4,
+  });
+  assert.equal(r.status, "running");
+});

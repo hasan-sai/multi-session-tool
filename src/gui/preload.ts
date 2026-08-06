@@ -5,6 +5,6 @@ contextBridge.exposeInMainWorld("mst", {
     ipcRenderer.on("sessions", (_e, sessions: unknown[]) => cb(sessions)),
   onStatus: (cb: (connected: boolean) => void) =>
     ipcRenderer.on("status", (_e, connected: boolean) => cb(connected)),
-  jump: (target: string, id?: string) => ipcRenderer.send("jump", target, id),
+  jump: (session: unknown) => ipcRenderer.send("jump", session),
   quit: () => ipcRenderer.send("quit"),
 });

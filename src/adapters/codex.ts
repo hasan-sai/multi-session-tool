@@ -20,6 +20,8 @@ interface CodexState {
   lastEventAt: number;
   tailLines: string[];
   sawError: boolean;
+  pendingApproval: boolean;
+  escalatedIds: Set<string>;
 }
 
 const MAX_TAIL_LINES = 12;
@@ -66,6 +68,8 @@ export class CodexAdapter implements Adapter {
       lastEventAt: 0,
       tailLines: [],
       sawError: false,
+      pendingApproval: false,
+      escalatedIds: new Set(),
     };
   }
 
@@ -96,6 +100,7 @@ export class CodexAdapter implements Adapter {
       if (et === "task_started") {
         st.pendingTurnStartedAt = ts ?? Date.now();
         st.lastEventType = "task_started";
+        clearEscalations(st);
       } else if (et === "task_complete") {
         st.pendingTurnStartedAt = undefined;
         st.lastEventType = "task_complete";
@@ -114,6 +119,7 @@ export class CodexAdapter implements Adapter {
         if (!st.firstUserText && msg.trim().length > 0) {
           st.firstUserText = msg;
         }
+        clearEscalations(st);
       } else if (et === "agent_error" || et === "error") {
         st.sawError = true;
         st.lastEventType = et;
@@ -131,6 +137,7 @@ export class CodexAdapter implements Adapter {
       if (!st.firstUserText && msg.trim().length > 0) {
         st.firstUserText = msg;
       }
+      clearEscalations(st);
       if (ts) st.lastEventAt = Math.max(st.lastEventAt, ts);
       return;
     }
@@ -145,6 +152,19 @@ export class CodexAdapter implements Adapter {
           pushTail(st, text);
         }
         st.messageCount++;
+      }
+      if (pt === "custom_tool_call" || pt === "function_call") {
+        const callId = payload["call_id"] as string | undefined;
+        if (callId && isEscalatedCall(payload["input"])) {
+          st.escalatedIds.add(callId);
+          st.pendingApproval = true;
+        }
+      }
+      if (pt === "custom_tool_call_output" || pt === "function_call_output") {
+        const callId = payload["call_id"] as string | undefined;
+        if (callId && st.escalatedIds.delete(callId)) {
+          st.pendingApproval = st.escalatedIds.size > 0;
+        }
       }
       if (ts) st.lastEventAt = Math.max(st.lastEventAt, ts);
       return;
@@ -169,6 +189,7 @@ export class CodexAdapter implements Adapter {
       tailText: st.tailLines.join("\n"),
       messageCount: st.messageCount,
       turnComplete: st.lastEventType === "task_complete",
+      pendingApproval: st.pendingApproval,
     };
     const attention = classify(snapshot);
 
@@ -190,9 +211,27 @@ export class CodexAdapter implements Adapter {
       lastLine: st.lastText ? shortLine(st.lastText) : undefined,
       transports,
       messageCount: st.messageCount,
-      meta: { file, pendingTurnMs, turnComplete: st.lastEventType === "task_complete" },
+      meta: {
+        file,
+        pendingTurnMs,
+        turnComplete: st.lastEventType === "task_complete",
+        pendingApproval: st.pendingApproval,
+      },
     };
   }
+}
+
+function clearEscalations(st: CodexState): void {
+  st.escalatedIds.clear();
+  st.pendingApproval = false;
+}
+
+function isEscalatedCall(input: unknown): boolean {
+  if (input && typeof input === "object") {
+    const record = input as Record<string, unknown>;
+    if (record["sandbox_permissions"] === "require_escalated") return true;
+  }
+  return JSON.stringify(input ?? "").includes("require_escalated");
 }
 
 function codexLabel(st: CodexState, now: number): string {

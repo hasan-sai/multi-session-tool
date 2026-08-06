@@ -2,7 +2,7 @@ import blessed from "blessed";
 import { Session, SessionStatus, formatAge } from "../core/session";
 import { sortSessions } from "../core/render";
 import { DaemonClient } from "../api/client";
-import { tmuxJump } from "../adapters/tmux";
+import { jumpToSession } from "../adapters/jump";
 
 const STATUS_STYLE: Record<SessionStatus, string> = {
   running: "green",
@@ -77,7 +77,6 @@ export function main(): void {
     left: 0,
     width: "42%",
     height: "100%-3",
-    keys: true,
     mouse: true,
     tags: true,
     interactive: true,
@@ -193,7 +192,7 @@ export function main(): void {
       s.lastLine ? `  {bold}last{/bold}        ${s.lastLine}` : "",
       tmuxTarget
         ? `  {bold}tmux{/bold}        {cyan-fg}${tmuxTarget}{/cyan-fg}   (Enter to jump)`
-        : `  {bold}tmux{/bold}        {245-fg}none — transcripts only{/245-fg}`,
+        : `  {bold}jump{/bold}         {green-fg}resume in new terminal{/green-fg}   (Enter to jump)`,
     ].filter((l) => l.length > 0);
     details.setContent(lines.join("\n"));
   };
@@ -202,13 +201,14 @@ export function main(): void {
     const s = order[selectedIndex()];
     if (!s) return;
     client.markSeen(s.id);
-    const tmuxTarget = s.transports.find((t) => t.type === "tmux")?.target;
+    const res = jumpToSession(s);
     footer.setContent(
-      tmuxTarget
-        ? ` jumped to {cyan-fg}${tmuxTarget}{/cyan-fg} — Enter again to focus · q quit`
-        : " no tmux target for this session · q quit"
+      res.kind === "tmux"
+        ? ` jumped to {cyan-fg}${res.detail}{/cyan-fg} — Enter again to focus · q quit`
+        : res.kind === "resume"
+          ? ` {green-fg}resumed ${s.harness}{/green-fg} in a new terminal — q quit`
+          : ` no jump target for this session · q quit`
     );
-    if (tmuxTarget) tmuxJump(tmuxTarget);
     screen.render();
   };
 
@@ -216,7 +216,6 @@ export function main(): void {
     showDetails(order[index]);
     screen.render();
   });
-  sidebar.on("select", () => jump());
 
   const client = new DaemonClient({ url });
   client.on("snapshot", (list2: Session[]) => {

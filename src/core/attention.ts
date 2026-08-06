@@ -97,6 +97,15 @@ export function classify(snap: AttentionSnapshot): AttentionResult {
     return { status: "needs-attention", reason: "ask-user" };
   }
 
+  // A harness (e.g. codex) that emitted an escalated tool call whose output was
+  // never written is blocked on a permission prompt. Unlike permissionPending,
+  // this can happen mid-turn (turnComplete false): the transcript freezes on
+  // the escalated call, so a quiet grace beyond the normal step gap is what
+  // separates "waiting on the user" from "about to keep running".
+  if (snap.pendingApproval && idleMs > config.finishGraceMs) {
+    return { status: "needs-attention", reason: "approval" };
+  }
+
   // opencode bumps session.time_updated to the newest part when a step/turn
   // boundary is written. Combined with a short quiet grace (longer than the
   // ~2-3s gaps between steps mid-turn) this means the assistant genuinely

@@ -314,9 +314,15 @@ async function capturePane(pane: PaneRaw): Promise<string> {
 export function tmuxJump(target: string): void {
   const [session, winPane] = splitTarget(target);
   if (!winPane) return;
-  void run("tmux", ["select-window", "-t", `${session}:${winPane}`]);
+  void run("tmux", ["select-window", "-t", `${session}:${winPane}`]).catch(() => {
+    // pane may have vanished; nothing to focus
+  });
   const [win, pane] = winPane.split(".");
-  if (pane) void run("tmux", ["select-pane", "-t", `${session}:${win}.${pane}`]);
+  if (pane) {
+    void run("tmux", ["select-pane", "-t", `${session}:${win}.${pane}`]).catch(() => {
+      // ignore
+    });
+  }
 }
 
 function splitTarget(target: string): [string, string | undefined] {

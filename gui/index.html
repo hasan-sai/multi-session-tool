@@ -389,10 +389,22 @@
         return order[status] ?? 5;
       }
 
+      // Rebuild the DOM only when the set of sessions actually changed; the
+      // per-second age text is updated in place by updateAges() so an idle
+      // dashboard never repaints cards (no flicker).
+      let lastSig = "";
       function render() {
         const all = [...sessions.values()].sort(
           (a, b) => rank(a.status) - rank(b.status) || b.lastActivityAt - a.lastActivityAt
         );
+        const sig = all
+          .map((s) => s.id + s.status + s.messageCount + (s.lastLine || ""))
+          .join("|");
+        if (sig === lastSig) {
+          updateAges();
+          return;
+        }
+        lastSig = sig;
         const count = (s) => all.filter((x) => x.status === s).length;
         $("m-total").textContent = all.length;
         $("m-running").textContent = count("running");
@@ -451,15 +463,14 @@
           line.textContent = s.lastLine || "no output yet";
           const age = document.createElement("span");
           age.className = "age";
+          age.dataset.id = s.id;
           age.textContent = ageFor(s.status, s.lastActivityAt);
           meta.append(harness, line, age);
 
           card.append(top, meta);
           const tmux = s.transports && s.transports.find((t) => t.type === "tmux");
-          if (tmux) {
-            card.title = "jump to " + tmux.target;
-            card.onclick = () => window.mst.jump(tmux.target, s.id);
-          }
+          card.title = tmux ? "jump to " + tmux.target : "resume in new terminal";
+          card.onclick = () => window.mst.jump(s);
           list.appendChild(card);
         }
       }
@@ -478,6 +489,15 @@
         if (ms < 3_600_000) return Math.round(ms / 60_000) + "m ago";
         return Math.round(ms / 3_600_000) + "h ago";
       }
+
+      function updateAges() {
+        document.querySelectorAll(".age").forEach((el) => {
+          const s = sessions.get(el.dataset.id);
+          if (s) el.textContent = ageFor(s.status, s.lastActivityAt);
+        });
+      }
+
+      setInterval(updateAges, 1000);
     </script>
   </body>
 </html>

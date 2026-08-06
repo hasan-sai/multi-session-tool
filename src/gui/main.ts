@@ -9,7 +9,8 @@ import {
 } from "electron";
 import { join } from "node:path";
 import { DaemonClient } from "../api/client";
-import { tmuxJump } from "../adapters/tmux";
+import { Session } from "../core/session";
+import { jumpToSession } from "../adapters/jump";
 
 const DEFAULT_URL = process.env.MST_URL ?? "ws://127.0.0.1:37890/ws";
 const SMOKE = process.argv.includes("--smoke");
@@ -78,24 +79,50 @@ function createTray(): void {
 
 function connect(): void {
   client = new DaemonClient({ url: DEFAULT_URL });
-  client.sessions((sessions) => {
-    send("sessions", sessions);
+  client.on("snapshot", (list: Session[]) => {
+    const ids = new Set(list.map((s) => s.id));
+    for (const id of [...allSessions.keys()]) {
+      if (!ids.has(id)) allSessions.delete(id);
+    }
+    for (const s of list) allSessions.set(s.id, s);
+    forward();
   });
-  client.on("session:remove", () => {
-    /* snapshot-driven; full list resent on reconnect */
+  client.on("session:update", (s: Session) => {
+    allSessions.set(s.id, s);
+    forward();
   });
   client.on("open", () => send("status", true));
   client.on("close", () => send("status", false));
   client.connect();
 }
 
+// Aggregate daemon snapshot + per-session updates into one full list and only
+// forward it to the renderer when something actually changed (no idle churn,
+// so the DOM is not rebuilt every poll tick).
+const allSessions = new Map<string, Session>();
+let lastSig = "";
+
+function forward(): void {
+  const list = [...allSessions.values()];
+  const sig = list
+    .map(
+      (s) =>
+        `${s.id}\u0000${s.status}\u0000${s.lastActivityAt}\u0000${s.messageCount}\u0000${s.lastLine ?? ""}`
+    )
+    .join("\u0001");
+  if (sig === lastSig) return;
+  lastSig = sig;
+  send("sessions", list);
+}
+
 function send(channel: string, payload: unknown): void {
   win?.webContents.send(channel, payload);
 }
 
-ipcMain.on("jump", (_e, target: string, id?: string) => {
-  if (id) client?.markSeen(id);
-  tmuxJump(target);
+ipcMain.on("jump", (_e, session: Session) => {
+  if (!session || typeof session.id !== "string") return;
+  client?.markSeen(session.id);
+  jumpToSession(session);
 });
 
 ipcMain.on("quit", () => app.quit());
