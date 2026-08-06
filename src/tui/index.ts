@@ -18,8 +18,17 @@ const STATUS_ICON: Record<SessionStatus, string> = {
   "needs-attention": "▲",
   idle: "○",
   error: "✗",
-  unread: "◎",
+  unread: "◆",
   unknown: "?",
+};
+
+const STATUS_TEXT: Record<SessionStatus, string> = {
+  running: "WORKING",
+  "needs-attention": "ATTENTION",
+  idle: "OPEN",
+  error: "ERROR",
+  unread: "UNREAD",
+  unknown: "UNKNOWN",
 };
 
 function argUrl(argv: string[]): string | undefined {
@@ -28,23 +37,99 @@ function argUrl(argv: string[]): string | undefined {
   return argv[i + 1];
 }
 
+// Builds a box-drawing table of sessions. `order` is the (possibly windowed)
+// list of sessions, `sel` the index of the selected row within that list.
+function buildTable(
+  order: Session[],
+  sel: number,
+  now: number,
+  width: number,
+  title: string
+): string[] {
+  const W = Math.max(28, width);
+  const harnesses = order.map((s) => s.harness.toUpperCase());
+  const labels = order.map((s) => s.label);
+  const states = order.map(
+    (s) => `${STATUS_ICON[s.status]} ${STATUS_TEXT[s.status]}`
+  );
+  const ages = order.map((s) =>
+    s.status === "running" ? "now" : formatAge(now - s.lastActivityAt)
+  );
+
+  const w0 = Math.max(7, ...harnesses.map((x) => x.length));
+  const w2 = Math.max(5, ...states.map((x) => x.length));
+  const w3 = Math.max(3, ...ages.map((x) => x.length));
+  const w1 = Math.max(7, W - w0 - w2 - w3 - 13);
+
+  const fit = (s: string, w: number): string =>
+    s.length > w ? `${s.slice(0, Math.max(1, w - 1))}…` : s.padEnd(w);
+
+  const midRule =
+    `─`.repeat(w0) +
+    `─┼─` +
+    `─`.repeat(w1) +
+    `─┼─` +
+    `─`.repeat(w2) +
+    `─┼─` +
+    `─`.repeat(w3);
+  const bottomRule =
+    `─`.repeat(w0) +
+    `─┴─` +
+    `─`.repeat(w1) +
+    `─┴─` +
+    `─`.repeat(w2) +
+    `─┴─` +
+    `─`.repeat(w3);
+
+  const lines: string[] = [];
+  lines.push(`{245-fg}┌─${title}${"─".repeat(Math.max(0, W - title.length - 3))}┐{/245-fg}`);
+  lines.push(
+    `{247-fg}│ ${fit("HARNESS", w0)} │ ${fit("SESSION", w1)} │ ${fit("STATE", w2)} │ ${fit("AGE", w3)} │{/247-fg}`
+  );
+  lines.push(`{245-fg}├─${midRule}─┤{/245-fg}`);
+
+  if (order.length === 0) {
+    lines.push(
+      `│ ${" ".repeat(w0)} │ {245-fg}${fit("no sessions detected", w1)}{/245-fg} │ ${" ".repeat(w2)} │ ${" ".repeat(w3)} │`
+    );
+  } else {
+    order.forEach((s, i) => {
+      const color = STATUS_STYLE[s.status];
+      let row =
+        `│ {245-fg}${fit(harnesses[i], w0)}{/245-fg}` +
+        ` │ {255-fg}${fit(labels[i], w1)}{/255-fg}` +
+        ` │ {${color}-fg}${fit(states[i], w2)}{/${color}-fg}` +
+        ` │ {245-fg}${fit(ages[i], w3)}{/245-fg} │`;
+      if (i === sel) row = `{33-bg}{255-fg}${row}{/255-fg}{/33-bg}`;
+      lines.push(row);
+      if (i < order.length - 1) lines.push(`{245-fg}├─${midRule}─┤{/245-fg}`);
+    });
+  }
+
+  lines.push(`{245-fg}└─${bottomRule}─┘{/245-fg}`);
+  return lines;
+}
+
 export function main(): void {
   const url = argUrl(process.argv.slice(2));
   const PAL = {
     bg: 233, // near-black panel background
     selectBg: 33, // bright blue for the selected row
     border: 240, // visible grey border
-    focusBorder: 39, // bright cyan border when focused
     text: 252, // near-white body text
     dim: 245, // muted text
-    black: 0,
   };
 
   const screen = blessed.screen({
     smartCSR: true,
     term: "xterm-256color",
+    forceUnicode: true,
     title: "mst — multi-session agent dashboard",
   });
+  // Use real UTF-8 box-drawing instead of DEC special graphics so the table
+  // borders survive every terminal (and clipboard captures) intact.
+  const prog = screen.program as unknown as { tput?: { brokenACS?: boolean } };
+  if (prog.tput) prog.tput.brokenACS = true;
 
   // Full-screen background so no terminal theme ever shows through.
   const backdrop = blessed.box({
@@ -64,51 +149,35 @@ export function main(): void {
     style: { fg: "cyan", bg: PAL.bg } as never,
   });
 
-  const headerRule = blessed.box({
+  const table = blessed.box({
     top: 1,
+    left: 0,
+    width: "100%",
+    height: "100%-14",
+    tags: true,
+    mouse: true,
+    wrap: false,
+    style: { fg: PAL.text, bg: PAL.bg } as never,
+  });
+
+  const detailRule = blessed.box({
+    bottom: 12,
     left: 0,
     width: "100%",
     height: 1,
     style: { bg: PAL.border } as never,
   });
 
-  const sidebar = blessed.list({
-    top: 2,
-    left: 0,
-    width: "42%",
-    height: "100%-3",
-    mouse: true,
-    tags: true,
-    interactive: true,
-    scrollbar: { ch: "│", style: { bg: PAL.bg } },
-    style: {
-      selected: { bg: PAL.selectBg, fg: "white", bold: true },
-      fg: PAL.text,
-      bg: PAL.bg,
-    } as never,
-  });
-
-  const separator = blessed.box({
-    top: 2,
-    left: "42%",
-    width: 1,
-    height: "100%-3",
-    style: { bg: PAL.border } as never,
-  });
-
   const details = blessed.box({
-    top: 2,
-    left: "43%",
-    width: "57%",
-    height: "100%-3",
+    bottom: 1,
+    left: 0,
+    width: "100%",
+    height: 11,
     tags: true,
     scrollable: true,
     alwaysScroll: true,
     content: "",
-    style: {
-      fg: PAL.text,
-      bg: PAL.bg,
-    } as never,
+    style: { fg: PAL.text, bg: PAL.bg } as never,
   });
 
   const footer = blessed.box({
@@ -122,19 +191,22 @@ export function main(): void {
 
   screen.append(backdrop);
   screen.append(header);
-  screen.append(headerRule);
-  screen.append(sidebar);
-  screen.append(separator);
+  screen.append(table);
+  screen.append(detailRule);
   screen.append(details);
   screen.append(footer);
 
   const sessions = new Map<string, Session>();
   let order: Session[] = [];
   let connected = false;
+  let sel = 0;
+  let viewTop = 0;
 
   const render = (): void => {
     const now = Date.now();
     order = sortSessions([...sessions.values()]);
+    if (sel >= order.length) sel = Math.max(0, order.length - 1);
+
     const running = order.filter((s) => s.status === "running").length;
     const attention = order.filter((s) => s.status === "needs-attention").length;
     const errors = order.filter((s) => s.status === "error").length;
@@ -144,30 +216,36 @@ export function main(): void {
       ` {cyan-fg}●{/cyan-fg} {bold}mst{/bold}   ${order.length} session${order.length === 1 ? "" : "s"}  ·  {green-fg}${running} running{/green-fg}  ·  {yellow-fg}${attention} attention{/yellow-fg}  ·  {cyan-fg}${unread} unread{/cyan-fg}  ·  {red-fg}${errors} error{/red-fg}  ·  ${connected ? "{green-fg}● daemon{/green-fg}" : "{red-fg}● reconnecting{/red-fg}"}`
     );
 
-    const innerWidth = Math.max(20, Math.floor((screen.cols || 120) * 0.42) - 3);
-    const items = order.map((s) => {
-      const color = STATUS_STYLE[s.status];
-      const icon = STATUS_ICON[s.status];
-      const age = s.status === "running" ? "now" : formatAge(now - s.lastActivityAt);
-      const meta = `${age.padStart(5)}  ${String(s.messageCount).padStart(3)}`;
-      const label = `${s.harness.padEnd(10)}${s.label}`;
-      const pad = Math.max(0, innerWidth - icon.length - label.length - meta.length - 4);
-      const row = `${icon} ${label}${" ".repeat(pad)}${meta}`;
-      return `{${color}-fg}{bold}${row}{/bold}{/${color}-fg}`;
-    });
+    const W = Number(screen.cols) || 120;
+    const H = Number(screen.height) || 24;
+    const tableH = Math.max(4, H - 14);
+    table.width = W;
+    table.height = tableH;
 
-    const sel = selectedIndex();
-    sidebar.setItems(items.length > 0 ? items : ["{245-fg}no sessions detected{/245-fg}"]);
-    if (items.length > 0) {
-      sidebar.select(Math.min(sel, items.length - 1));
+    const maxRows = Math.max(1, Math.floor((tableH - 3) / 2));
+    let view: Session[];
+    let title: string;
+    if (order.length > maxRows) {
+      if (sel < viewTop) viewTop = sel;
+      else if (sel >= viewTop + maxRows) viewTop = sel - maxRows + 1;
+      view = order.slice(viewTop, viewTop + maxRows);
+      const shown = view.length;
+      const to = viewTop + shown;
+      title =
+        shown === order.length
+          ? ` SESSIONS · ${order.length} `
+          : ` SESSIONS · ${viewTop + 1}–${to} of ${order.length} `;
+    } else {
+      viewTop = 0;
+      view = order;
+      title = ` SESSIONS · ${order.length} `;
     }
 
-    showDetails(order[selectedIndex()]);
+    table.setContent(buildTable(view, sel - viewTop, now, W, title).join("\n"));
+
+    showDetails(order[sel]);
     screen.render();
   };
-
-  const selectedIndex = (): number =>
-    (sidebar as unknown as { selected: number }).selected ?? 0;
 
   const showDetails = (s: Session | undefined): void => {
     if (!s) {
@@ -181,7 +259,6 @@ export function main(): void {
     const now = Date.now();
     const tmuxTarget = s.transports.find((t) => t.type === "tmux")?.target;
     const lines = [
-      "",
       `  {${color}-fg}${icon}{/${color}-fg}  {bold}${s.label}{/bold}   {245-fg}${s.harness}{/245-fg}${s.model ? `  ${s.model}` : ""}`,
       "",
       `  {bold}status{/bold}       {${color}-fg}${s.status}{/${color}-fg}${s.attentionReason ? `  ({yellow-fg}${s.attentionReason}{/yellow-fg})` : ""}`,
@@ -197,8 +274,14 @@ export function main(): void {
     details.setContent(lines.join("\n"));
   };
 
+  const move = (d: number): void => {
+    if (order.length === 0) return;
+    sel = Math.max(0, Math.min(order.length - 1, sel + d));
+    render();
+  };
+
   const jump = (): void => {
-    const s = order[selectedIndex()];
+    const s = order[sel];
     if (!s) return;
     client.markSeen(s.id);
     const res = jumpToSession(s);
@@ -214,9 +297,17 @@ export function main(): void {
     screen.render();
   };
 
-  sidebar.on("select item", (_item: unknown, index: number) => {
-    showDetails(order[index]);
-    screen.render();
+  table.on("wheelup", () => move(-1));
+  table.on("wheeldown", () => move(1));
+  table.on("click", (data: { x: number; y: number }) => {
+    const pos = (table as unknown as { lpos?: { yi: number } }).lpos;
+    if (!pos) return;
+    const i = Math.floor((data.y - pos.yi - 4) / 2);
+    const target = viewTop + i;
+    if (target >= 0 && target < order.length) {
+      sel = target;
+      render();
+    }
   });
 
   const client = new DaemonClient({ url });
@@ -247,9 +338,10 @@ export function main(): void {
   client.connect();
 
   setInterval(render, 1000);
+  screen.on("resize", render);
 
-  screen.key(["j", "down"], () => sidebar.down(1));
-  screen.key(["k", "up"], () => sidebar.up(1));
+  screen.key(["j", "down"], () => move(1));
+  screen.key(["k", "up"], () => move(-1));
   screen.key(["enter"], () => jump());
   screen.key(["q", "C-c"], () => {
     client.close();
