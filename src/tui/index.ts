@@ -31,6 +31,11 @@ const STATUS_TEXT: Record<SessionStatus, string> = {
   unknown: "UNKNOWN",
 };
 
+// Selection is a light-grey highlight bar with dark text; the state cell keeps
+// its own status colour so it stays visible on the selected row.
+const SELECT_BG = 253;
+const SELECT_FG = 235;
+
 function argUrl(argv: string[]): string | undefined {
   const i = argv.indexOf("--url");
   if (i === -1 || i + 1 >= argv.length) return undefined;
@@ -95,13 +100,19 @@ function buildTable(
   } else {
     order.forEach((s, i) => {
       const color = STATUS_STYLE[s.status];
-      let row =
-        `│ {245-fg}${fit(harnesses[i], w0)}{/245-fg}` +
-        ` │ {255-fg}${fit(labels[i], w1)}{/255-fg}` +
+      const isSel = i === sel;
+      const base = isSel ? `${SELECT_FG}` : "245";
+      const labelFg = isSel ? `${SELECT_FG}` : "255";
+      const row =
+        `│ {${base}-fg}${fit(harnesses[i], w0)}{/${base}-fg}` +
+        ` │ {${labelFg}-fg}${fit(labels[i], w1)}{/${labelFg}-fg}` +
         ` │ {${color}-fg}${fit(states[i], w2)}{/${color}-fg}` +
-        ` │ {245-fg}${fit(ages[i], w3)}{/245-fg} │`;
-      if (i === sel) row = `{33-bg}{255-fg}${row}{/255-fg}{/33-bg}`;
-      lines.push(row);
+        ` │ {${base}-fg}${fit(ages[i], w3)}{/${base}-fg} │`;
+      lines.push(
+        isSel
+          ? `{${SELECT_FG}-fg}{${SELECT_BG}-bg}${row}{/${SELECT_BG}-bg}{/${SELECT_FG}-fg}`
+          : row
+      );
       if (i < order.length - 1) lines.push(`{245-fg}├─${midRule}─┤{/245-fg}`);
     });
   }
@@ -114,7 +125,6 @@ export function main(): void {
   const url = argUrl(process.argv.slice(2));
   const PAL = {
     bg: 233, // near-black panel background
-    selectBg: 33, // bright blue for the selected row
     border: 240, // visible grey border
     text: 252, // near-white body text
     dim: 245, // muted text
@@ -152,27 +162,27 @@ export function main(): void {
   const table = blessed.box({
     top: 1,
     left: 0,
-    width: "100%",
-    height: "100%-14",
+    width: "42%",
+    height: "100%-2",
     tags: true,
     mouse: true,
     wrap: false,
     style: { fg: PAL.text, bg: PAL.bg } as never,
   });
 
-  const detailRule = blessed.box({
-    bottom: 12,
-    left: 0,
-    width: "100%",
-    height: 1,
+  const separator = blessed.box({
+    top: 1,
+    left: "42%",
+    width: 1,
+    height: "100%-2",
     style: { bg: PAL.border } as never,
   });
 
   const details = blessed.box({
-    bottom: 1,
-    left: 0,
-    width: "100%",
-    height: 11,
+    top: 1,
+    left: "43%",
+    width: "57%",
+    height: "100%-2",
     tags: true,
     scrollable: true,
     alwaysScroll: true,
@@ -192,7 +202,7 @@ export function main(): void {
   screen.append(backdrop);
   screen.append(header);
   screen.append(table);
-  screen.append(detailRule);
+  screen.append(separator);
   screen.append(details);
   screen.append(footer);
 
@@ -216,9 +226,9 @@ export function main(): void {
       ` {cyan-fg}●{/cyan-fg} {bold}mst{/bold}   ${order.length} session${order.length === 1 ? "" : "s"}  ·  {green-fg}${running} running{/green-fg}  ·  {yellow-fg}${attention} attention{/yellow-fg}  ·  {cyan-fg}${unread} unread{/cyan-fg}  ·  {red-fg}${errors} error{/red-fg}  ·  ${connected ? "{green-fg}● daemon{/green-fg}" : "{red-fg}● reconnecting{/red-fg}"}`
     );
 
-    const W = Number(screen.cols) || 120;
+    const W = Math.floor((Number(screen.cols) || 120) * 0.42);
     const H = Number(screen.height) || 24;
-    const tableH = Math.max(4, H - 14);
+    const tableH = Math.max(4, H - 2);
     table.width = W;
     table.height = tableH;
 
@@ -250,7 +260,7 @@ export function main(): void {
   const showDetails = (s: Session | undefined): void => {
     if (!s) {
       details.setContent(
-        `\n\n  {245-fg}{bold}no session selected{/bold}{/245-fg}\n\n  {245-fg}waiting for sessions to appear…{/245-fg}`
+        `\n  {245-fg}{bold}no session selected{/bold}{/245-fg}\n\n  {245-fg}waiting for sessions to appear…{/245-fg}`
       );
       return;
     }
@@ -259,7 +269,7 @@ export function main(): void {
     const now = Date.now();
     const tmuxTarget = s.transports.find((t) => t.type === "tmux")?.target;
     const lines = [
-      `  {${color}-fg}${icon}{/${color}-fg}  {bold}${s.label}{/bold}   {245-fg}${s.harness}{/245-fg}${s.model ? `  ${s.model}` : ""}`,
+      `{${color}-fg}${icon}{/${color}-fg}  {bold}${s.label}{/bold}   {245-fg}${s.harness}{/245-fg}${s.model ? `  ${s.model}` : ""}`,
       "",
       `  {bold}status{/bold}       {${color}-fg}${s.status}{/${color}-fg}${s.attentionReason ? `  ({yellow-fg}${s.attentionReason}{/yellow-fg})` : ""}`,
       `  {bold}started{/bold}      ${new Date(s.startedAt).toLocaleString()}`,
