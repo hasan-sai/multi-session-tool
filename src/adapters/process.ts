@@ -27,6 +27,7 @@ export function scanLiveHarnesses(): LiveProcess[] {
       if (!isActive(entry)) continue;
       const harness = harnessOfPid(entry);
       if (!harness) continue;
+      if (isBackgroundServer(entry)) continue;
       const pid = Number(entry);
       out.push({
         harness,
@@ -93,6 +94,17 @@ export class ProcessAdapter implements Adapter {
 function isActive(pid: string): boolean {
   const state = stateOf(Number(pid));
   return state === "R" || state === "S" || state === "D";
+}
+
+// VS Code's ChatGPT extension runs a long-lived `codex app-server`, and MCP
+// hosts run `codex/claude ... serve` — background servers, not interactive
+// agent sessions. Skip those so they never surface as sessions.
+export function isBackgroundServerCmdline(cmdline: string): boolean {
+  return /(^|\s)(app-server|serve)(\s|$)/.test(cmdline);
+}
+
+function isBackgroundServer(pid: string): boolean {
+  return isBackgroundServerCmdline(readCmdline(pid));
 }
 
 function stateOf(pid: number | string): string {
