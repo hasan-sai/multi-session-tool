@@ -8,6 +8,8 @@ contextBridge.exposeInMainWorld("mst", {
   onDock: (cb: (data: unknown) => void) =>
     ipcRenderer.on("dock", (_e, data: unknown) => cb(data)),
   jump: (session: unknown) => ipcRenderer.send("jump", session),
+  onJumpResult: (cb: (res: unknown) => void) =>
+    ipcRenderer.on("jump-result", (_e, res: unknown) => cb(res)),
   minimize: () => ipcRenderer.send("minimize"),
   expand: () => ipcRenderer.send("expand"),
   quit: () => ipcRenderer.send("quit"),

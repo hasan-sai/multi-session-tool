@@ -31,6 +31,17 @@ test("classify: stalled pending turn needs attention", () => {
   assert.equal(r.reason, "stalled");
 });
 
+test("classify: long quiet opencode turn is not stalled (just thinking)", () => {
+  const r = classify({
+    harness: "opencode",
+    idleMs: config.idleMs + 1,
+    pendingTurnMs: config.stalledMs + 1,
+    messageCount: 6,
+  });
+  assert.notEqual(r.status, "needs-attention");
+  assert.notEqual(r.reason, "stalled");
+});
+
 test("classify: error event is error", () => {
   const r = classify({
     harness: "claude",
@@ -46,7 +57,22 @@ test("classify: finished turn is unread, not generic idle", () => {
     harness: "codex",
     idleMs: config.idleMs + 1,
     lastEventType: "task_complete",
+    turnComplete: true,
     lastRole: "assistant",
+    messageCount: 5,
+  });
+  assert.equal(r.status, "unread");
+});
+
+test("classify: completed turn quoting ask-user text is unread, not ask-user", () => {
+  const r = classify({
+    harness: "codex",
+    idleMs: config.idleMs + 1,
+    lastEventType: "task_complete",
+    turnComplete: true,
+    lastRole: "assistant",
+    lastText: '{"findings":[{"action":"ask-user","description":"..."}]}',
+    tailText: "please approve push",
     messageCount: 5,
   });
   assert.equal(r.status, "unread");
@@ -72,6 +98,7 @@ test("classify: agent finished long ago is unread", () => {
     harness: "codex",
     idleMs: config.doneMs + 1,
     lastEventType: "task_complete",
+    turnComplete: true,
     lastRole: "assistant",
     messageCount: 5,
   });
@@ -223,4 +250,20 @@ test("classify: escalated call while transcript is still fresh stays running", (
     messageCount: 4,
   });
   assert.equal(r.status, "running");
+});
+
+test("classify: codex mid-task with no task_complete is not unread while quiet", () => {
+  // A codex session can stream no transcript writes for minutes while a
+  // background task runs. Without an explicit task_complete it must not be
+  // flagged unread just because the last output is older than a few seconds.
+  const r = classify({
+    harness: "codex",
+    idleMs: 40_000,
+    lastEventType: "agent_message",
+    turnComplete: false,
+    lastRole: "assistant",
+    messageCount: 5,
+  });
+  assert.equal(r.status, "idle");
+  assert.notEqual(r.status, "unread");
 });

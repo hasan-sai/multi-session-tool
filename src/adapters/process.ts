@@ -1,7 +1,8 @@
 import { readdirSync, readFileSync, readlinkSync } from "node:fs";
+import { isExcludedCwd } from "../core/config";
 import { Session } from "../core/session";
 import { Adapter, AdapterResult } from "./adapter";
-import { projectLabel } from "./base";
+import { projectLabel, sessionIdFromCmdline } from "./base";
 
 export interface LiveProcess {
   harness: Session["harness"];
@@ -9,6 +10,7 @@ export interface LiveProcess {
   pid: number;
   state: string;
   startedAt?: number;
+  sessionId?: string;
 }
 
 const COMM_HARNESS: Record<string, Session["harness"]> = {
@@ -32,6 +34,7 @@ export function scanLiveHarnesses(): LiveProcess[] {
       out.push({
         harness,
         cwd: readCwd(pid),
+        sessionId: sessionIdFromCmdline(harness, readCmdline(entry)),
         pid,
         state: stateOf(pid),
         startedAt: startTimeMs(pid, boot),
@@ -57,6 +60,7 @@ export class ProcessAdapter implements Adapter {
 
     for (const p of scanLiveHarnesses()) {
       if (!p.cwd) continue;
+      if (isExcludedCwd(p.cwd)) continue;
       const key = `${p.harness}\u0000${p.cwd}`;
       const list = byKey.get(key) ?? [];
       list.push(p);
@@ -83,7 +87,7 @@ export class ProcessAdapter implements Adapter {
         lastEventAt: startedAt,
         transports: [{ type: "pty", target: `pid:${pick.pid}` }],
         messageCount: 0,
-        meta: { procPid: pick.pid, state: pick.state, liveOnly: true },
+        meta: { procPid: pick.pid, state: pick.state, liveOnly: true, linkedId: pick.sessionId },
       });
     }
 

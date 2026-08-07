@@ -115,10 +115,10 @@ export function classify(snap: AttentionSnapshot): AttentionResult {
     if (snap.pendingApproval) {
       return { status: "needs-attention", reason: "approval" };
     }
-    if (!snap.precise) {
-      const ask = asksForInput(snap);
-      if (ask) return { status: "needs-attention", reason: ask };
-    }
+    // A completed turn means the agent finished responding — it is not waiting
+    // on the user. Its final text may legitimately quote ask/approve phrases
+    // (e.g. a review report listing an "ask-user" action) without asking
+    // anything, so it must go to unread, not needs-attention.
     return { status: "unread" };
   }
 
@@ -131,7 +131,13 @@ export function classify(snap: AttentionSnapshot): AttentionResult {
     return { status: "needs-attention", reason: "ask-user" };
   }
 
+  // opencode streams its transcript as it works, so a quiet opencode turn
+  // without a frozen tool part is just the model thinking or composing — its
+  // genuine "stuck on the user" cases are the ask/pending-approval signals
+  // handled above. Only codex's task_started marker makes a long quiet turn a
+  // reliable stall signal.
   if (
+    snap.harness !== "opencode" &&
     snap.pendingTurnMs !== undefined &&
     snap.pendingTurnMs > config.stalledMs &&
     idleMs > config.idleMs
@@ -146,10 +152,14 @@ export function classify(snap: AttentionSnapshot): AttentionResult {
   // The agent finished responding (turn completed) and the ball is in the
   // user's court: "finished work I haven't engaged with". This fires soon
   // after the last output, not only after doneMs, so a finished session is
-  // distinguishable from a generic idle one.
+  // distinguishable from a generic idle one. For codex the only reliable
+  // "done" signal is an explicit task_complete (turnComplete): a codex
+  // transcript without one may simply be mid-task with no new writes, so it
+  // must not be flagged unread while it could still be working.
   if (
     snap.pendingTurnMs === undefined &&
     snap.lastRole === "assistant" &&
+    (snap.turnComplete === true || snap.harness !== "codex") &&
     idleMs > config.promptSilenceMs
   ) {
     return { status: "unread" };

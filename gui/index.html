@@ -292,6 +292,31 @@
       ::-webkit-scrollbar { width: 6px; }
       ::-webkit-scrollbar-track { background: transparent; }
       ::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.12); border-radius: 9999px; }
+      /* ---------- toast ---------- */
+      #toast {
+        position: absolute;
+        left: 50%;
+        bottom: 64px;
+        transform: translate(-50%, 8px);
+        opacity: 0;
+        pointer-events: none;
+        background: rgba(13, 14, 18, 0.92);
+        border: 1px solid var(--edge);
+        border-top: 1px solid rgba(255, 255, 255, 0.16);
+        color: var(--white);
+        padding: 9px 16px;
+        border-radius: 9999px;
+        font-size: 11px;
+        letter-spacing: 0.01em;
+        white-space: nowrap;
+        box-shadow: var(--shadow);
+        transition: opacity 0.18s ease, transform 0.18s ease;
+        max-width: 90%;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      #toast.show { opacity: 1; transform: translate(-50%, 0); }
+      #toast.warn { color: var(--lemon); border-color: rgba(239, 245, 128, 0.4); }
     </style>
   </head>
   <body>
@@ -344,6 +369,7 @@
         <div id="status"><span class="dot"></span><span id="statustxt">connecting…</span></div>
         <button class="btn-primary" id="hidebtn">Hide</button>
       </footer>
+      <div id="toast"></div>
     </div>
     <script>
       const sessions = new Map();
@@ -498,6 +524,30 @@
       }
 
       setInterval(updateAges, 1000);
+
+      // Feedback for a jump: confirm the target (and whether the terminal
+      // window could be brought to the foreground on this desktop).
+      let toastTimer = null;
+      window.mst.onJumpResult((res) => {
+        const el = $("toast");
+        let msg;
+        let warn = false;
+        if (res.kind === "tmux") {
+          msg = "jumped to " + res.detail + (res.focused ? "" : " — focus unavailable (enable mst-window-focus extension)");
+          warn = !res.focused;
+        } else if (res.kind === "resume" || res.kind === "attach") {
+          msg = "opened " + res.detail + " in a new terminal";
+        } else {
+          msg = res.detail || "no jump target";
+          warn = true;
+        }
+        el.textContent = msg;
+        el.className = "show" + (warn ? " warn" : "");
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => {
+          el.className = "";
+        }, 3200);
+      });
     </script>
   </body>
 </html>

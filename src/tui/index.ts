@@ -3,6 +3,7 @@ import { Session, SessionStatus, formatAge } from "../core/session";
 import { sortSessions } from "../core/render";
 import { DaemonClient } from "../api/client";
 import { jumpToSession } from "../adapters/jump";
+import { focusTmuxTerminal } from "../adapters/focus";
 
 const STATUS_STYLE: Record<SessionStatus, string> = {
   running: "green",
@@ -295,9 +296,15 @@ export function main(): void {
     if (!s) return;
     client.markSeen(s.id);
     const res = jumpToSession(s);
+    if (res.kind === "tmux" && res.detail) {
+      // Best-effort: raise the terminal window hosting this session's tmux
+      // client (no-op when already visible; needs the mst-window-focus GNOME
+      // extension on Wayland, falls back to X11 tools where available).
+      void focusTmuxTerminal(res.detail);
+    }
     footer.setContent(
       res.kind === "tmux"
-        ? ` jumped to {cyan-fg}${res.detail}{/cyan-fg} — Enter again to focus · q quit`
+        ? ` jumped to {cyan-fg}${res.detail}{/cyan-fg} — q quit`
         : res.kind === "resume"
           ? ` {green-fg}resumed ${s.harness}{/green-fg} in a new terminal — q quit`
           : res.kind === "attach"

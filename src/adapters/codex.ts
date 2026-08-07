@@ -1,5 +1,5 @@
 import { statSync } from "node:fs";
-import { paths, config } from "../core/config";
+import { paths, config, isExcludedCwd } from "../core/config";
 import { Session, TransportRef } from "../core/session";
 import { classify, AttentionSnapshot } from "../core/attention";
 import { Adapter, AdapterResult } from "./adapter";
@@ -42,13 +42,29 @@ export class CodexAdapter implements Adapter {
     const seen = new Set<string>();
     for (const file of files) {
       const key = file;
-      seen.add(key);
       let st = this.states.get(key);
       if (!st) {
         st = this.buildState(file);
         this.states.set(key, st);
       }
       this.update(st);
+      // A rollout always carries session_meta as its first line. Until it has
+      // been parsed there is no stable id or cwd, so surfacing the session
+      // would use a temporary `codex:<file>` id that duplicates the real one a
+      // poll later. Wait for a stable identity instead.
+      if (!st.sessionId) {
+        this.states.delete(key);
+        continue;
+      }
+      // Pipeline-spawned sessions (e.g. no-mistakes codex exec worktrees) run
+      // in excluded working directories and are supervised by their own
+      // daemon — they never need dashboard attention. Drop them so they don't
+      // clutter the list and can't leave stale state behind.
+      if (isExcludedCwd(st.cwd)) {
+        this.states.delete(key);
+        continue;
+      }
+      seen.add(key);
       sessions.push(this.toSession(st, file, now));
     }
 

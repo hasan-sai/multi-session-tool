@@ -4,7 +4,7 @@ import { config } from "../core/config";
 import { Session, TransportRef } from "../core/session";
 import { hasPrompt, hasErrorText } from "../core/attention";
 import { Adapter, AdapterResult } from "./adapter";
-import { projectLabel, shortLine } from "./base";
+import { projectLabel, sessionIdFromCmdline, shortLine } from "./base";
 
 interface PaneRaw {
   session: string;
@@ -64,7 +64,7 @@ export class TmuxAdapter implements Adapter {
       const content = await capturePane(pane);
       const st = this.track(pane.paneId, content);
       const idleMs = Math.max(0, now - st.lastChangedAt);
-      const { status, reason } = tmuxStatus(pane.dead, idleMs, content);
+      const { status, reason, working } = tmuxStatus(pane.dead, idleMs, content);
 
       const lastLine = lastLineOf(content);
       const target = `${pane.session}:${pane.windowIndex}.${pane.paneIndex}`;
@@ -72,6 +72,10 @@ export class TmuxAdapter implements Adapter {
         { type: "tmux", target, active: pane.active },
       ];
       const cwd = match.cwd ?? pane.cwd;
+      const linkedId =
+        match.pid > 0
+          ? sessionIdFromCmdline(match.harness, readCmdline(match.pid))
+          : undefined;
 
       sessions.push({
         id: `tmux:${target}`,
@@ -86,7 +90,7 @@ export class TmuxAdapter implements Adapter {
         lastLine: lastLine ? shortLine(lastLine) : undefined,
         transports,
         messageCount: 0,
-        meta: { paneId: pane.paneId, silentForMs: idleMs, procPid: match.pid },
+        meta: { paneId: pane.paneId, silentForMs: idleMs, procPid: match.pid, working, linkedId },
       });
     }
 
@@ -191,40 +195,42 @@ function readCwd(pid: number): string | undefined {
   }
 }
 
-function tmuxStatus(
+export function tmuxStatus(
   dead: boolean,
   idleMs: number,
   content: string
-): { status: Session["status"]; reason?: Session["attentionReason"] } {
-  if (dead) return { status: "unread" };
+): { status: Session["status"]; reason?: Session["attentionReason"]; working: boolean } {
+  if (dead) return { status: "unread", working: false };
   // codex's "• Waiting for background terminal (N • esc to interrupt)" status
   // line means the harness is blocked on a background process (often one that
   // needs input). Its live countdown keeps the pane looking "recently active",
   // so this must be checked before the running buffer, not after an idle gap.
   if (hasWaitingMarker(content)) {
-    return { status: "needs-attention", reason: "prompt" };
+    return { status: "needs-attention", reason: "prompt", working: false };
   }
   if (idleMs < config.activeMs) {
     // A prompt that's been on screen for even a few quiet seconds means the
     // harness is waiting on the user — don't let the "recently active" buffer
     // hide it.
     if (idleMs > config.promptSilenceMs && hasPrompt(content)) {
-      return { status: "needs-attention", reason: "prompt" };
+      return { status: "needs-attention", reason: "prompt", working: false };
     }
-    return { status: "running" };
+    return { status: "running", working: false };
   }
-  if (hasErrorText(content)) return { status: "error", reason: "error" };
+  if (hasErrorText(content)) return { status: "error", reason: "error", working: false };
   if (hasPrompt(content)) {
-    return { status: "needs-attention", reason: "prompt" };
+    return { status: "needs-attention", reason: "prompt", working: false };
   }
   // The harness itself claims it is mid-turn (codex's "• Working (12m 30s • esc
   // to interrupt)" / "• Running <cmd>" status lines). Long tasks can stream no
   // pane updates and no transcript writes for many minutes, so a frozen screen
-  // must not be read as a stall while this marker is present.
-  if (hasWorkingMarker(content)) return { status: "running" };
-  if (idleMs > config.doneMs) return { status: "idle" };
-  if (idleMs > config.idleMs) return { status: "idle" };
-  return { status: "unknown" };
+  // must not be read as a stall while this marker is present. This is a strong
+  // "not waiting on the user" signal: the harness never draws its working
+  // marker and its approval prompt at the same time.
+  if (hasWorkingMarker(content)) return { status: "running", working: true };
+  if (idleMs > config.doneMs) return { status: "idle", working: false };
+  if (idleMs > config.idleMs) return { status: "idle", working: false };
+  return { status: "unknown", working: false };
 }
 
 const WAITING_MARKER_RE = [

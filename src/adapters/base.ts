@@ -6,6 +6,7 @@ import {
   readSync,
 } from "node:fs";
 import { basename, join } from "node:path";
+import { Session } from "../core/session";
 
 export function walkFiles(
   root: string,
@@ -106,6 +107,27 @@ export function projectLabel(cwd?: string): string | undefined {
   const name = basename(cwd);
   if (!name || name === "/") return undefined;
   return name;
+}
+
+// A live harness process carries its transcript session id in its command line
+// (`codex resume <uuid>`, `opencode -s ses_...`, `claude -c <id>`). The process
+// cwd and the transcript cwd can differ — `codex resume` is often launched from
+// a parent directory — which would otherwise break cwd-based linking, so the id
+// is the authoritative way to attach a tmux pane / pty to its transcript.
+const HARNESS_SESSION_ID_RE: Record<Session["harness"], RegExp> = {
+  codex: /(?:^|\s)resume\s+([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})/,
+  claude: /(?:^|\s)(?:-c|--continue|--resume)\s+([A-Za-z0-9_-]{6,})/,
+  opencode: /(?:^|\s)-s\s+(ses_[A-Za-z0-9]+)/,
+  generic: /(?!)/,
+};
+
+export function sessionIdFromCmdline(
+  harness: Session["harness"],
+  cmdline: string | undefined
+): string | undefined {
+  if (!cmdline) return undefined;
+  const m = HARNESS_SESSION_ID_RE[harness].exec(cmdline);
+  return m ? m[1] : undefined;
 }
 
 export function shortLine(text: string, max = 120): string {

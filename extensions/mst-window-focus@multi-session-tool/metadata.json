@@ -1,0 +1,8 @@
+{
+  "uuid": "mst-window-focus@multi-session-tool",
+  "name": "mst Window Focus",
+  "description": "Raises the terminal window hosting a tmux client so mst session jumps work even when another app is focused (Wayland).",
+  "shell-version": ["40", "41", "42", "43", "44"],
+  "url": "https://github.com/hasan-sai/multi-session-tool",
+  "version": 1
+}

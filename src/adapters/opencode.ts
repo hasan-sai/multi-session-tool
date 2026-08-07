@@ -27,9 +27,125 @@ interface ParsedPart {
   type: string;
   time: number;
   text?: string;
-  status?: string;
   prompt?: string;
+  status?: string;
+  tool?: string;
+  // true when the part carries a `metadata` object at all. opencode only
+  // attaches metadata once a tool has run or completed; a tool stuck at
+  // running/pending with no metadata has not started executing and is almost
+  // certainly blocked on a permission prompt.
+  hasMeta?: boolean;
+  // true once a tool has streamed any output into metadata.output.
   streaming?: boolean;
+  // for `tool: "question"` parts, the questions opencode is asking the user.
+  questionText?: string;
+}
+
+export function parsePartData(
+  data: string,
+  time?: number
+): ParsedPart | undefined {
+  let d: Record<string, unknown>;
+  try {
+    d = JSON.parse(data) as Record<string, unknown>;
+  } catch {
+    return undefined;
+  }
+  const type = typeof d["type"] === "string" ? d["type"] : "";
+  const state = d["state"] as Record<string, unknown> | undefined;
+  const text =
+    typeof d["text"] === "string" && d["text"].length > 0
+      ? d["text"]
+      : undefined;
+  const prompt =
+    typeof d["prompt"] === "string"
+      ? d["prompt"]
+      : typeof d["question"] === "string"
+        ? d["question"]
+        : undefined;
+  const metadata =
+    state && typeof state["metadata"] === "object" && state["metadata"] !== null
+      ? (state["metadata"] as Record<string, unknown>)
+      : undefined;
+  // opencode writes `metadata.output` as an empty string the moment a tool
+  // part is created (before it runs), so an output that is present-but-empty
+  // means the tool has NOT started streaming — only a non-empty output counts.
+  const output =
+    metadata && typeof metadata["output"] === "string" ? metadata["output"] : "";
+  const tool = typeof d["tool"] === "string" ? d["tool"] : undefined;
+  const input =
+    state && typeof state["input"] === "object" && state["input"] !== null
+      ? (state["input"] as Record<string, unknown>)
+      : undefined;
+  const questions =
+    input && Array.isArray(input["questions"]) ? input["questions"] : undefined;
+  const questionText = questions
+    ? questions
+        .map((q) => {
+          const r = q as Record<string, unknown>;
+          return typeof r["question"] === "string" ? r["question"] : undefined;
+        })
+        .filter((s): s is string => typeof s === "string" && s.length > 0)
+        .join(" | ")
+    : undefined;
+  return {
+    type,
+    time: Number(time) || 0,
+    text,
+    prompt,
+    status:
+      state && typeof state["status"] === "string"
+        ? state["status"]
+        : undefined,
+    tool,
+    hasMeta: metadata !== undefined,
+    streaming: output.length > 0,
+    questionText: questionText || undefined,
+  };
+}
+
+// A permission wait shows up as a tool part stuck at running/pending with no
+// metadata and no streamed output: opencode blocks the tool before executing
+// it, so the part is frozen and nothing newer closes the turn. opencode may
+// still stream text parts after the tool was created, so the newest part is
+// not necessarily the tool — instead scan newest-first for the first tool part
+// before any step-finish. A tool that is actually executing either streams
+// output into metadata or completes (which attaches metadata), so a bare
+// running/pending tool with neither is the permission-wait signature.
+export function blockedTool(parts: ParsedPart[]): ParsedPart | undefined {
+  for (const p of parts) {
+    if (p.type === "step-finish") break;
+    if (p.type !== "tool") continue;
+    const pending = p.status === "pending" || p.status === "running";
+    if (!pending || p.hasMeta || p.streaming) return undefined;
+    return p;
+  }
+  return undefined;
+}
+
+export function isApprovalWait(
+  parts: ParsedPart[],
+  now: number,
+  approvalMs = config.approvalMs
+): boolean {
+  const p = blockedTool(parts);
+  return p !== undefined && now - p.time >= approvalMs;
+}
+
+// opencode asks the user via the `question` tool: a part with tool:"question"
+// stays running/pending until the user answers (metadata/answers only appear
+// on completion). An unanswered question part is an unambiguous "waiting on the
+// user" signal, so it needs no freeze threshold.
+export function pendingQuestion(parts: ParsedPart[]): ParsedPart | undefined {
+  for (const p of parts) {
+    if (p.type === "step-finish") break;
+    if (p.type !== "tool") continue;
+    if (p.tool !== "question") return undefined;
+    const pending = p.status === "pending" || p.status === "running";
+    if (pending && p.questionText) return p;
+    return undefined;
+  }
+  return undefined;
 }
 
 export class OpencodeAdapter implements Adapter {
@@ -99,31 +215,18 @@ export class OpencodeAdapter implements Adapter {
     // opencode streams its transcript into the `part` table in real time (text,
     // reasoning, tool calls, step boundaries). `message.data` carries no parts
     // for this setup, so the part table is the only accurate activity and
-    // "waiting on the user" signal.
-    const askPart = parts.find((p) => p.type === "ask");
-    // A tool part sits in "pending" only for the instant before it starts
-    // streaming (opencode flips it to "running" and writes `metadata.output`),
-    // so a pending part that stays frozen marks a real permission wait.
-    const permissionPending = parts.some(
-      (p) =>
-        p.type === "tool" &&
-        p.status === "pending" &&
-        now - p.time >= config.finishGraceMs
-    );
-    // opencode writes a tool part before running it and keeps it uncompleted
-    // while it is blocked on a permission prompt (no step-finish follows, no
-    // new parts stream, and the part is frozen at "running" — session
-    // time_updated lags behind the part, so turnComplete stays false). A tool
-    // that is actually executing streams output through `metadata.output`, so
-    // the absence of that stream on the newest uncompleted tool means the
-    // assistant is waiting on the user.
-    const newest = parts[0];
-    const pendingApproval =
-      newest?.type === "tool" &&
-      (newest.status === "running" || newest.status === "pending") &&
-      !newest.streaming;
+    // "waiting on the user" signal. opencode asks the user with a `question`
+    // tool part that stays running until answered (purple prompt).
+    const questionPart = pendingQuestion(parts);
+    const askPrompt = questionPart?.questionText;
+    // A tool part stuck at running/pending with no metadata and no streamed
+    // output means opencode blocked it on a permission prompt before executing
+    // it. opencode streams text parts after creating the tool, so we scan for
+    // the newest uncompleted tool rather than the newest part overall. The
+    // tool's own timestamp is frozen while blocked, so the freeze clock starts
+    // at the tool part, not at the trailing text.
+    const pendingApproval = isApprovalWait(parts, now);
     const lastTextPart = parts.find((p) => p.type === "text" && p.text);
-    const askPrompt = askPart?.prompt;
     const lastText = askPrompt ?? lastTextPart?.text;
 
     const tailParts = parts
@@ -149,7 +252,6 @@ export class OpencodeAdapter implements Adapter {
       lastText,
       tailText,
       askPrompt,
-      permissionPending,
       turnComplete,
       pendingApproval,
       precise: true,
@@ -207,39 +309,8 @@ export class OpencodeAdapter implements Adapter {
       .all(sessionId, limit) as Array<{ time_updated: number; data: string }>;
     const parts: ParsedPart[] = [];
     for (const r of rows) {
-      let d: Record<string, unknown>;
-      try {
-        d = JSON.parse(r.data) as Record<string, unknown>;
-      } catch {
-        continue;
-      }
-      const type = typeof d["type"] === "string" ? d["type"] : "";
-      const state = d["state"] as Record<string, unknown> | undefined;
-      const text =
-        typeof d["text"] === "string" && d["text"].length > 0
-          ? d["text"]
-          : undefined;
-      const prompt =
-        typeof d["prompt"] === "string"
-          ? d["prompt"]
-          : typeof d["question"] === "string"
-            ? d["question"]
-            : undefined;
-      const metadata =
-        state && typeof state["metadata"] === "object" && state["metadata"] !== null
-          ? (state["metadata"] as Record<string, unknown>)
-          : undefined;
-      parts.push({
-        type,
-        time: Number(r.time_updated) || 0,
-        text,
-        prompt,
-        status:
-          state && typeof state["status"] === "string"
-            ? state["status"]
-            : undefined,
-        streaming: typeof metadata?.["output"] === "string",
-      });
+      const part = parsePartData(r.data, r.time_updated);
+      if (part) parts.push(part);
     }
     return parts;
   }

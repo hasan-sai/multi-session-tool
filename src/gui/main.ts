@@ -11,6 +11,7 @@ import { join } from "node:path";
 import { DaemonClient } from "../api/client";
 import { Session } from "../core/session";
 import { jumpToSession } from "../adapters/jump";
+import { focusTmuxTerminal } from "../adapters/focus";
 
 const DEFAULT_URL = process.env.MST_URL ?? "ws://127.0.0.1:37890/ws";
 const SMOKE = process.argv.includes("--smoke");
@@ -190,10 +191,18 @@ function send(channel: string, payload: unknown): void {
   win?.webContents.send(channel, payload);
 }
 
-ipcMain.on("jump", (_e, session: Session) => {
+ipcMain.on("jump", async (_e, session: Session) => {
   if (!session || typeof session.id !== "string") return;
   client?.markSeen(session.id);
-  jumpToSession(session);
+  const res = jumpToSession(session);
+  let focused = false;
+  if (res.kind === "tmux" && res.detail) {
+    // Bring the terminal window hosting the tmux client to the foreground so
+    // the jump is visible even when another app (e.g. a browser) has focus.
+    focused = await focusTmuxTerminal(res.detail);
+  }
+  if (!win || win.isDestroyed()) return;
+  win.webContents.send("jump-result", { ...res, focused });
 });
 
 ipcMain.on("quit", () => app.quit());
