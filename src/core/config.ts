@@ -22,10 +22,11 @@ export const config = {
   idleMs: numEnv("MST_IDLE_MS", 60_000),
   doneMs: numEnv("MST_DONE_MS", 15 * 60_000),
   stalledMs: numEnv("MST_STALLED_MS", 5 * 60_000),
-  // How long a tool part may sit frozen (running/pending with no metadata, no
-  // output) before we call it a permission/approval wait. opencode blocks the
-  // tool before executing it and streams nothing while waiting, so a short
-  // window is enough; genuinely-executing tools emit output/metadata updates.
+  // How long a tool part may sit at running/pending with no streamed output
+  // before we call it a permission/approval wait. opencode blocks the tool
+  // before executing it, freezing the part (its time_updated stops advancing)
+  // until the user answers; a genuinely-executing tool keeps streaming output
+  // into metadata.output. A short window is enough to catch real waits.
   approvalMs: numEnv("MST_APPROVAL_MS", 20_000),
   promptSilenceMs: numEnv("MST_PROMPT_SILENCE_MS", 5_000),
   finishGraceMs: numEnv("MST_FINISH_GRACE_MS", 10_000),

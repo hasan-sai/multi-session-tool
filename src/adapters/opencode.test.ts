@@ -75,10 +75,11 @@ test("opencode: frozen bare tool part younger than approvalMs is not yet flagged
   assert.equal(isApprovalWait([fresh], 100_000), false);
 });
 
-test("opencode: bare tool part with metadata (even empty output) is not flagged", () => {
+test("opencode: bare tool part with empty-output metadata is still an approval wait", () => {
   const withMeta = toolPart("running", "", 0);
   assert.ok(withMeta);
-  assert.equal(isApprovalWait([withMeta], 100_000), false);
+  assert.equal(withMeta.hasMeta, true);
+  assert.equal(isApprovalWait([withMeta], 100_000), true);
 });
 
 test("opencode: streaming tool part is never an approval wait", () => {

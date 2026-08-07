@@ -104,20 +104,24 @@ export function parsePartData(
   };
 }
 
-// A permission wait shows up as a tool part stuck at running/pending with no
-// metadata and no streamed output: opencode blocks the tool before executing
-// it, so the part is frozen and nothing newer closes the turn. opencode may
-// still stream text parts after the tool was created, so the newest part is
-// not necessarily the tool — instead scan newest-first for the first tool part
-// before any step-finish. A tool that is actually executing either streams
-// output into metadata or completes (which attaches metadata), so a bare
-// running/pending tool with neither is the permission-wait signature.
+// A permission wait shows up as a tool part stuck at running/pending that has
+// streamed no output: opencode blocks the tool before executing it, so the
+// part freezes (its time_updated stops advancing) and nothing newer closes the
+// turn. opencode may still stream text parts after the tool was created, so
+// the newest part is not necessarily the tool — instead scan newest-first for
+// the first tool part before any step-finish. A tool that is actually
+// executing streams output into metadata.output and keeps its time_updated
+// moving, so an output-less running/pending tool with a frozen clock is the
+// permission-wait signature. Note the metadata object itself is NOT a reliable
+// discriminator: opencode writes `metadata.output:""` for bash at creation, so
+// blocked parts may carry an empty-output metadata — only streamed (non-empty)
+// output proves the tool really ran.
 export function blockedTool(parts: ParsedPart[]): ParsedPart | undefined {
   for (const p of parts) {
     if (p.type === "step-finish") break;
     if (p.type !== "tool") continue;
     const pending = p.status === "pending" || p.status === "running";
-    if (!pending || p.hasMeta || p.streaming) return undefined;
+    if (!pending || p.streaming) return undefined;
     return p;
   }
   return undefined;
